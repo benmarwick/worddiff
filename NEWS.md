@@ -1,5 +1,11 @@
 # worddiff 0.1.0
 
+* **Review progress & exportable record** in `word_diff()`: tracks per-file
+  review progress across the session (green `✓` checkmarks and `1 of 2 reviewed`
+  summary in the *Changed* bar) and adds a *Review* dialog to inspect summary
+  counts, attach an optional reviewer note, and export a structured Markdown
+  (`.md`) or JSON (`.json`) audit record listing files reviewed, changes kept
+  and undone, risk flags, and disk actions taken.
 * **Moved-text detection** and **Hide cosmetic** filter in two-way diffs:
   paragraphs or blocks relocated elsewhere in the file (exact or lightly
   edited) are tinted teal with clickable *Moved to / Moved from line N* jump

@@ -201,7 +201,17 @@ gadget_css <- function(dark = FALSE) {
     border: 1px solid var(--bs-border-color); background: var(--bs-body-bg); color: var(--bs-body-color); }
   .wdg-cfile:hover { border-color: var(--bs-primary); }
   .wdg-cfile.is-active { border-color: var(--bs-primary); background: rgba(59, 111, 217, .12); font-weight: 600; }
+  .wdg-cfile.is-reviewed { border-color: var(--wdg-st-a); }
+  .wdg-crev { font-size: 11px; font-weight: 600; color: var(--wdg-st-a); flex: none; }
+  .wdg-cprog { font-size: 11px; color: var(--bs-secondary-color); flex: none; font-variant-numeric: tabular-nums; }
   .wdg-cpath { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wdg-rev-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .wdg-rev-stat { padding: 8px 10px; border: 1px solid var(--bs-border-color); border-radius: 8px; }
+  .wdg-rev-num { font-size: 18px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .wdg-rev-lbl { font-size: 11.5px; color: var(--bs-secondary-color); }
+  .wdg-rev-tbl { width: 100%; font-size: 12.5px; border-collapse: collapse; margin-bottom: 12px; }
+  .wdg-rev-tbl th, .wdg-rev-tbl td { padding: 5px 8px; border-bottom: 1px solid var(--bs-border-color); text-align: left; }
+  .wdg-rev-tbl th { font-size: 11.5px; color: var(--bs-secondary-color); font-weight: 600; }
   .wdg-main { min-height: 0; }
   ")
 }
@@ -293,6 +303,8 @@ gadget_ui <- function(files, selected, dark = FALSE, three_way = FALSE,
         ),
         changed_btn,
         bslib::input_switch("three", "Three-way", value = three_way),
+        shiny::actionButton("review", "Review", class = "btn-outline-secondary",
+                            title = "View review progress and export a Markdown or JSON record"),
         shiny::actionButton("save", "Save HTML", class = "btn-outline-secondary",
                             title = "Save this diff as one HTML file to share"),
         shiny::actionButton("done", "Done", class = "btn-primary")
@@ -362,6 +374,8 @@ gadget_server <- function(repo, theme, start, changed = NULL, open_changed = FAL
     drawer_open <- shiny::reactiveVal(isTRUE(open_changed))
     disk_rev <- shiny::reactiveVal(0L)
     undo_stack <- shiny::reactiveVal(list())
+    review_states <- shiny::reactiveVal(list())
+    review_actions <- shiny::reactiveVal(list())
     cache <- new_cache()
     first <- TRUE
     prefer_checkpoint <- FALSE
@@ -421,11 +435,14 @@ gadget_server <- function(repo, theme, start, changed = NULL, open_changed = FAL
       ch <- changed_val()
       df <- ch$files
       n <- nrow(df)
+      rst <- review_states()
       src_label <- if (identical(ch$source, "checkpoint")) "since checkpoint" else "since HEAD"
+      n_rev <- if (n > 0L) sum(vapply(df$path, function(p) file_is_reviewed(rst[[p]]), logical(1))) else 0L
       title <- if (n == 0L) {
         paste("No files changed", src_label)
       } else {
-        sprintf("%d %s changed %s", n, if (n == 1L) "file" else "files", src_label)
+        base_t <- sprintf("%d %s changed %s", n, if (n == 1L) "file" else "files", src_label)
+        if (n_rev > 0L) sprintf("%s \u00b7 %d of %d reviewed", base_t, n_rev, n) else base_t
       }
       cur <- input$file %||% ""
       cur_base <- input$base %||% ""
@@ -445,13 +462,21 @@ gadget_server <- function(repo, theme, start, changed = NULL, open_changed = FAL
         lapply(seq_len(n), function(i) {
           p <- df$path[i]; s <- df$status[i]
           status_word <- switch(s, A = "Added", M = "Modified", D = "Deleted", R = "Renamed", C = "Copied", s)
+          st <- rst[[p]]
+          is_rev <- file_is_reviewed(st)
+          badge <- if (is_rev) {
+            htmltools::tags$span(class = "wdg-crev", "\u2713")
+          } else if (!is.null(st) && (st$keptCount %||% 0L) > 0L) {
+            htmltools::tags$span(class = "wdg-cprog", paste0(st$keptCount, "/", st$substantiveBlocks %||% st$totalBlocks))
+          }
           htmltools::tags$button(
             type = "button",
-            class = paste("wdg-cfile", if (identical(p, cur)) "is-active"),
+            class = paste("wdg-cfile", if (identical(p, cur)) "is-active", if (is_rev) "is-reviewed"),
             `data-path` = p,
-            title = paste0(status_word, ": ", p),
+            title = paste0(status_word, ": ", p, if (is_rev) " (reviewed)" else ""),
             htmltools::tags$span(class = paste0("wdg-st wdg-st-", s), s),
-            htmltools::tags$span(class = "wdg-cpath", p)
+            htmltools::tags$span(class = "wdg-cpath", p),
+            badge
           )
         })
       }
@@ -579,6 +604,12 @@ gadget_server <- function(repo, theme, start, changed = NULL, open_changed = FAL
       }
       st <- c(undo_stack(), list(list(path = res$path, prev_raw = res$prev_raw, prev_existed = res$prev_existed)))
       undo_stack(st)
+      review_actions(c(review_actions(), list(list(
+        time = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
+        type = if (isTRUE(u$absentSide)) "restore_file" else "undo_block",
+        path = res$path,
+        line = as.integer(u$bStart %||% 0L) + 1L
+      ))))
       session$sendCustomMessage("wdg-undo-stack", list(n = length(st)))
       disk_rev(disk_rev() + 1L)
       refresh_changed()
@@ -599,6 +630,12 @@ gadget_server <- function(repo, theme, start, changed = NULL, open_changed = FAL
       }
       st <- st[-length(st)]
       undo_stack(st)
+      review_actions(c(review_actions(), list(list(
+        time = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
+        type = "undo_revert",
+        path = top$path,
+        line = NA_integer_
+      ))))
       session$sendCustomMessage("wdg-undo-stack", list(n = length(st)))
       disk_rev(disk_rev() + 1L)
       refresh_changed()
@@ -607,6 +644,82 @@ gadget_server <- function(repo, theme, start, changed = NULL, open_changed = FAL
     }
     shiny::observeEvent(input$undo_revert, do_undo_revert())
     shiny::observeEvent(input$diff_undo_revert, do_undo_revert())
+    shiny::observeEvent(input$diff_review_state, {
+      st <- input$diff_review_state
+      if (!is.null(st) && !is.null(st$file) && nzchar(st$file)) {
+        cur <- review_states()
+        cur[[st$file]] <- st
+        review_states(cur)
+      }
+    })
+    current_review_record <- function(note = "") {
+      ch <- changed_val()
+      cp <- if (has_checkpoint) checkpoint_info(repo) else NULL
+      build_review_record(repo, ch$files, ch$source, review_states(), review_actions(),
+                          note = note, checkpoint = cp)
+    }
+    shiny::observeEvent(input$review, {
+      rec <- current_review_record()
+      s <- rec$summary
+      stat_box <- function(num, lbl) {
+        htmltools::div(class = "wdg-rev-stat",
+                       htmltools::div(class = "wdg-rev-num", num),
+                       htmltools::div(class = "wdg-rev-lbl", lbl))
+      }
+      rows <- lapply(rec$files, function(f) {
+        rev_lbl <- if (isTRUE(f$reviewed)) "\u2713 Reviewed" else if (isTRUE(f$inspected)) "In progress" else "Not opened"
+        kept_lbl <- if (isTRUE(f$inspected)) paste0(f$blocks_kept, "/", f$blocks_total) else "-"
+        htmltools::tags$tr(
+          htmltools::tags$td(if (nzchar(f$status)) f$status else "-"),
+          htmltools::tags$td(htmltools::tags$code(f$path)),
+          htmltools::tags$td(rev_lbl),
+          htmltools::tags$td(kept_lbl),
+          htmltools::tags$td(f$blocks_undone),
+          htmltools::tags$td(if (f$high_risk_count > 0L) paste0(f$risk_count, " (", f$high_risk_count, " high)") else f$risk_count)
+        )
+      })
+      tbl <- if (length(rows)) {
+        htmltools::tags$table(
+          class = "wdg-rev-tbl",
+          htmltools::tags$thead(htmltools::tags$tr(
+            htmltools::tags$th("St"), htmltools::tags$th("File"), htmltools::tags$th("Progress"),
+            htmltools::tags$th("Kept"), htmltools::tags$th("Undone"), htmltools::tags$th("Risks")
+          )),
+          htmltools::tags$tbody(rows)
+        )
+      } else {
+        htmltools::p("No changed or inspected files yet.")
+      }
+      shiny::showModal(shiny::modalDialog(
+        title = "Review progress & export",
+        size = "l",
+        easyClose = TRUE,
+        htmltools::div(
+          class = "wdg-rev-grid",
+          stat_box(paste0(s$files_reviewed, " / ", s$files_total), "Files reviewed"),
+          stat_box(s$blocks_kept, "Changes kept"),
+          stat_box(s$blocks_undone, "Changes undone"),
+          stat_box(if (s$high_risk_flags > 0L) paste0(s$risk_flags, " (", s$high_risk_flags, " high)") else s$risk_flags, "Risk flags"),
+          stat_box(s$meaning_checks, "Meaning checks")
+        ),
+        tbl,
+        shiny::textInput("review_note", "Reviewer note (optional)", width = "100%",
+                         placeholder = "e.g. Verified citations and reverted chunk eval change"),
+        footer = htmltools::tagList(
+          shiny::actionButton("export_review_md", "Save Markdown (.md)", class = "btn-primary"),
+          shiny::actionButton("export_review_json", "Save JSON (.json)", class = "btn-outline-secondary"),
+          shiny::modalButton("Close")
+        )
+      ))
+    })
+    shiny::observeEvent(input$export_review_md, {
+      save_review_from_gadget(current_review_record(input$review_note %||% ""), repo, "markdown")
+      shiny::removeModal()
+    })
+    shiny::observeEvent(input$export_review_json, {
+      save_review_from_gadget(current_review_record(input$review_note %||% ""), repo, "json")
+      shiny::removeModal()
+    })
     shiny::observeEvent(input$diff_meaning_download, {
       res <- tryCatch({ meaning_model_download(quiet = TRUE); NULL },
                       error = function(e) conditionMessage(e))
@@ -652,5 +765,25 @@ save_from_gadget <- function(payload, repo, file) {
   diff_save(worddiff_widget(payload), path)
   shiny::showNotification(paste("Saved", path))
   if (!rs_has("selectFile")) utils::browseURL(path)
+  invisible(path)
+}
+
+save_review_from_gadget <- function(record, repo, format = c("markdown", "json")) {
+  format <- match.arg(format)
+  ext <- if (format == "markdown") ".md" else ".json"
+  stamp <- format(Sys.Date(), "%Y-%m-%d")
+  fname <- paste0("worddiff-review-", stamp, ext)
+  default <- file.path(repo, fname)
+  filter <- if (format == "markdown") "Markdown files (*.md)" else "JSON files (*.json)"
+  path <- if (rs_has("selectFile")) {
+    rstudioapi::selectFile(caption = "Save review record", label = "Save", path = default,
+                           filter = filter, existing = FALSE)
+  } else {
+    file.path(tempdir(), fname)
+  }
+  if (is.null(path) || !nzchar(path)) return(invisible())
+  if (!grepl(paste0("\\", ext, "$"), path, ignore.case = TRUE)) path <- paste0(path, ext)
+  write_review_record(record, path, format = format)
+  shiny::showNotification(paste("Saved review record to", path))
   invisible(path)
 }

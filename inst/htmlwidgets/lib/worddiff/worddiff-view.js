@@ -123,6 +123,32 @@
           markCur(Math.min(keepPos.cur, state.res.blocks.length - 1));
         }
       }
+      emitReviewState();
+    }
+
+    function emitReviewState() {
+      if (!hooks.shiny || state.mode !== 'two' || !payload || !payload.filename || !state.res) return;
+      var blks = state.res.blocks || [], cosm = cosmeticCount(), subst = blks.length - cosm;
+      var keptAll = 0, keptSubst = 0;
+      blks.forEach(function (b, i) {
+        if (isKept(i)) { keptAll++; if (!b.cosmetic) keptSubst++; }
+      });
+      var risks = state.risk && state.risk.items ? state.risk.items.map(function (it) {
+        return { line: it.line, kind: it.kind, severity: it.severity, title: it.title, detail: it.detail };
+      }) : [];
+      emit('review_state', {
+        file: payload.filename,
+        base: payload.panes && payload.panes[0] ? payload.panes[0].ref : null,
+        compare: payload.panes && payload.panes[1] ? payload.panes[1].ref : null,
+        totalBlocks: blks.length,
+        substantiveBlocks: subst > 0 ? subst : blks.length,
+        cosmeticBlocks: cosm,
+        movedPairs: moveCount(),
+        keptCount: subst > 0 ? keptSubst : keptAll,
+        keptAll: keptAll,
+        meaningToCheck: state.mean ? state.mean.toCheck.length : 0,
+        risks: risks
+      });
     }
 
     function keepScope() {
@@ -1113,6 +1139,7 @@
         if (rows.length) scrollToEl(rows[0]);
       }
       toast(nowKept ? 'Marked change as kept' : 'Unmarked kept change');
+      emitReviewState();
     }
 
     function undoBlock(bi) {
