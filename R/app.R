@@ -32,6 +32,7 @@ word_diff <- function(file = NULL, base = NULL, compare = NULL, theirs = NULL,
   viewer <- if (missing(viewer) && is_positron()) "pane" else match.arg(viewer)
   file <- file %||% active_file()
   repo <- git_root(repo %||% (if (!is.null(file)) dirname(normalizePath(file, mustWork = FALSE)) else "."))
+  need_checkpoint(list(base, compare, theirs), repo)
   prefs <- load_prefs(repo)
   files <- git_files(repo)
   rel <- rel_path(file, repo) %||% prefs$file
@@ -54,10 +55,13 @@ word_diff <- function(file = NULL, base = NULL, compare = NULL, theirs = NULL,
 #' RStudio addins
 #'
 #' `word_diff_addin()` opens [word_diff()] on the active file.
-#' `word_diff_three_way_addin()` opens it in the three-way view. Bind either
-#' to a key with *Tools > Modify Keyboard Shortcuts*. Positron has no Addins
-#' menu; call [word_diff()] from the console there.
-#' @return `NULL`, invisibly.
+#' `word_diff_three_way_addin()` opens it in the three-way view.
+#' `checkpoint_addin()` runs [checkpoint()] on the active file's repository.
+#' Bind any of them to a key with *Tools > Modify Keyboard Shortcuts*.
+#' Positron has no Addins menu; call [word_diff()] or [checkpoint()] from the
+#' console there.
+#' @return `NULL`, invisibly; `checkpoint_addin()` returns the checkpoint's
+#'   commit id, invisibly.
 #' @export
 word_diff_addin <- function() word_diff()
 
@@ -165,8 +169,10 @@ gadget_ui <- function(files, selected, dark = FALSE, three_way = FALSE) {
 }
 
 # Grouped choices for the version dropdowns.
-ref_choices <- function(commits, refs, merge, file, has_editor = FALSE, extra = NULL) {
+ref_choices <- function(commits, refs, merge, file, has_editor = FALSE, extra = NULL,
+                        checkpoint = FALSE) {
   now <- c("Working tree" = "WORKTREE", "Staged (index)" = "INDEX", "HEAD (last commit)" = "HEAD")
+  if (checkpoint) now <- c(now, "Checkpoint (before the latest edits)" = "CHECKPOINT")
   if (has_editor) now <- c("Editor (unsaved changes)" = "EDITOR", now)
   if (isTRUE(merge$active) && file %in% merge$conflicted) {
     now <- c(now, "Merge base (stage 1)" = ":1", "Ours (stage 2)" = ":2", "Theirs (stage 3)" = ":3")
@@ -216,6 +222,7 @@ gadget_server <- function(repo, theme, start) {
     refs <- git_refs(repo)
     head_branch <- git_head_branch(repo)
     merge <- git_merge_state(repo)
+    has_checkpoint <- !is.na(git_rev(CHECKPOINT_REF, repo))
     cache <- new_cache()
     first <- TRUE
 
@@ -240,7 +247,7 @@ gadget_server <- function(repo, theme, start) {
         first <<- FALSE
       }
       ch <- ref_choices(cm, refs, merge, input$file, has_editor = !is.null(editor_text()),
-                        extra = d$extra)
+                        extra = d$extra, checkpoint = has_checkpoint)
       shiny::updateSelectizeInput(session, "base", label = if (three) "Base (middle)" else "Base (left)",
                                   choices = ch, selected = d$base)
       shiny::updateSelectizeInput(session, "compare", label = if (three) "Mine (left)" else "Compare (right)",

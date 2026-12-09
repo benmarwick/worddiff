@@ -64,7 +64,8 @@ diff_texts <- function(old, new, base = NULL, filename = "file.txt", labels = NU
 #' document.
 #'
 #' Refs can be commits, branches or tags, or `"WORKTREE"` (the file on
-#' disk), `"INDEX"` (staged), or `":1"`, `":2"`, `":3"` (merge stages).
+#' disk), `"INDEX"` (staged), `"CHECKPOINT"` (the snapshot taken by
+#' [checkpoint()]), or `":1"`, `":2"`, `":3"` (merge stages).
 #'
 #' @param file Path to the file.
 #' @param base Ref shown on the left. Defaults to the last commit that
@@ -86,6 +87,7 @@ diff_refs <- function(file, base = NULL, compare = "WORKTREE", theirs = NULL, re
                       view = NULL, wrap = NULL, ignore_whitespace = FALSE, theme = NULL,
                       meaning = TRUE, width = NULL, height = NULL) {
   repo <- git_root(repo %||% dirname(normalizePath(file, mustWork = FALSE)))
+  need_checkpoint(list(base, compare, theirs), repo)
   rel <- rel_path(file, repo)
   cm <- git_commits(rel, repo)
   if (is.null(theirs)) {

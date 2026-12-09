@@ -1,6 +1,6 @@
 # Building what the browser receives.
 
-SPECIAL_REFS <- c("WORKTREE", "INDEX", "EDITOR", ":1", ":2", ":3")
+SPECIAL_REFS <- c("WORKTREE", "INDEX", "EDITOR", "CHECKPOINT", ":1", ":2", ":3")
 
 file_ext <- function(path) {
   m <- regmatches(path, regexpr("\\.([A-Za-z0-9]+)$", path))
@@ -65,6 +65,13 @@ ref_label <- function(ref, path, file, commits, repo) {
     ":1" = list(label = "Merge base", sublabel = "stage 1"),
     ":2" = list(label = "Ours", sublabel = "stage 2, HEAD"),
     ":3" = list(label = "Theirs", sublabel = "stage 3, MERGE_HEAD"),
+    CHECKPOINT = {
+      d <- git_describe(CHECKPOINT_REF, repo)
+      list(label = "Checkpoint",
+           sublabel = if (is.null(d)) "none set; run checkpoint()" else
+             paste(c(format(as.POSIXct(d$time, origin = "1970-01-01"), "%d %b %H:%M"),
+                     if (!identical(d$subject, "worddiff checkpoint")) d$subject), collapse = " \u00b7 "))
+    },
     NULL)
   if (!is.null(special)) return(special)
   i <- if (!is.null(commits) && nrow(commits)) match(ref, commits$sha) else NA

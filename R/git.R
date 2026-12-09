@@ -165,7 +165,8 @@ raw_to_text <- function(r, max_bytes = 10e6) {
 #' Read a file's text at a ref
 #'
 #' `ref` is a commit, branch or tag, or one of `"WORKTREE"` (the file on
-#' disk), `"INDEX"` (staged), or `":1"`, `":2"`, `":3"` (merge stages).
+#' disk), `"INDEX"` (staged), `"CHECKPOINT"` (see [checkpoint()]), or
+#' `":1"`, `":2"`, `":3"` (merge stages).
 #' Returns NULL when the file does not exist there, NA for binary files.
 #' @noRd
 git_read <- function(ref, path, repo = ".") {
@@ -174,6 +175,7 @@ git_read <- function(ref, path, repo = ".") {
     if (!file.exists(f) || dir.exists(f)) return(NULL)
     return(raw_to_text(readBin(f, "raw", file.size(f))))
   }
+  if (identical(ref, "CHECKPOINT")) ref <- CHECKPOINT_REF
   spec <- if (identical(ref, "INDEX")) {
     paste0(":", path)
   } else if (grepl("^:[123]$", ref)) {

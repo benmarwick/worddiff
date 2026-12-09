@@ -56,7 +56,8 @@ document.
 }
 \details{
 Refs can be commits, branches or tags, or \code{"WORKTREE"} (the file on
-disk), \code{"INDEX"} (staged), or \code{":1"}, \code{":2"}, \code{":3"} (merge stages).
+disk), \code{"INDEX"} (staged), \code{"CHECKPOINT"} (the snapshot taken by
+\code{\link[=checkpoint]{checkpoint()}}), or \code{":1"}, \code{":2"}, \code{":3"} (merge stages).
 }
 \examples{
 \dontrun{

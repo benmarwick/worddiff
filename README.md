@@ -39,6 +39,16 @@ diff_refs("R/fit.R", base = "HEAD~3")           # a widget, no app
 diff_save(diff_refs("paper.qmd"), "paper-diff.html")   # one file to share
 ```
 
+Before you or an AI assistant edit a project, set a checkpoint. It snapshots
+every file without committing anything, so you can review the edits
+afterwards:
+
+```r
+checkpoint()                                    # before the edits
+checkpoint_files()                              # which files changed since
+word_diff("paper.qmd", base = "CHECKPOINT")     # what changed in one of them
+```
+
 In Positron, which has no Addins menu, run `word_diff()` from the console.
 
 ### Three views of the same change

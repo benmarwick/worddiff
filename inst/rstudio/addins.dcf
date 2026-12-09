@@ -7,3 +7,8 @@ Name: Word diff, three-way (git)
 Description: Compare two versions of the active file against their common ancestor, with conflicts marked.
 Binding: word_diff_three_way_addin
 Interactive: true
+
+Name: Set a worddiff checkpoint
+Description: Snapshot the working tree (without committing) so later edits, such as an AI assistant's, can be reviewed against it in Word diff.
+Binding: checkpoint_addin
+Interactive: false

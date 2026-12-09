@@ -1,5 +1,11 @@
 # worddiff 0.1.0
 
+* `checkpoint()` snapshots the working tree, untracked files included,
+  without committing, staging or touching any file, so edits made afterwards
+  (by you or an AI assistant) can be reviewed against it: pick *Checkpoint*
+  in the `word_diff()` dropdowns, or use `base = "CHECKPOINT"`.
+  `checkpoint_files()` lists the files changed since; `checkpoint_info()` and
+  `checkpoint_remove()` manage it. Also an addin, *Set a worddiff checkpoint*.
 * First version: an RStudio addin and htmlwidget for word-level, side-by-side
   diffs of a file between any two points in its git history.
 * Split, unified and track-changes views; three-way view with conflicts marked.
