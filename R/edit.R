@@ -41,6 +41,7 @@ safe_repo_path <- function(repo, path) {
   root <- normalizePath(repo, winslash = "/", mustWork = TRUE)
   clean <- gsub("\\\\", "/", path)
   if (grepl("^(/|[A-Za-z]:)", clean)) stop("Path must be relative to the repository.", call. = FALSE)
+  if (grepl("(^|/)\\.\\.(/|$)", clean)) stop("Path escapes the repository root.", call. = FALSE)
   full <- normalizePath(file.path(root, clean), winslash = "/", mustWork = FALSE)
   prefix <- paste0(sub("/+$", "", root), "/")
   if (!startsWith(tolower(full), tolower(prefix))) {

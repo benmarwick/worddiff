@@ -86,22 +86,27 @@ select_options <- function() {
   list(
     searchField = list("label", "value"),
     maxOptions = 2000,
+    onDropdownOpen = I("function($dd) { if (window.wdgPositionDropdown) window.wdgPositionDropdown(this, $dd); }"),
     render = I(paste0(
       "{option: function(item, escape) {",
-      "  var p = String(item.label).split(' \\u00b7 ');",
-      "  if (p.length < 3) return '<div class=\"wdg-opt\"><span class=\"wdg-subj\">' + escape(item.label) + '</span></div>';",
+      "  var raw = String(item.label);",
+      "  var tip = escape(raw.replace(/ \\u00b7 AI:([^\\u00b7]*)$/, function(_, a) { return a && a !== 'AI' ? ' \\u00b7 AI (' + a + ')' : ' \\u00b7 AI'; }));",
+      "  var p = raw.split(' \\u00b7 ');",
+      "  if (p.length < 3) return '<div class=\"wdg-opt\" title=\"' + tip + '\"><span class=\"wdg-subj\">' + escape(raw) + '</span></div>';",
       "  var ai = '';",
       "  if (p.length >= 4 && /^AI:/.test(p[p.length - 1])) { ai = p.pop().slice(3); }",
       "  var badge = ai ? '<span class=\"wdg-ai\">' + escape(ai === 'AI' ? 'AI' : 'AI \\u00b7 ' + ai) + '</span>' : '';",
-      "  return '<div class=\"wdg-opt\"><span class=\"wdg-sha\">' + escape(p[0]) + '</span><span class=\"wdg-date\">' + escape(p[1]) +",
+      "  return '<div class=\"wdg-opt\" title=\"' + tip + '\"><span class=\"wdg-sha\">' + escape(p[0]) + '</span><span class=\"wdg-date\">' + escape(p[1]) +",
       "    '</span>' + badge + '<span class=\"wdg-subj\">' + escape(p.slice(2).join(' \\u00b7 ')) + '</span></div>';",
       "}, item: function(item, escape) {",
-      "  var p = String(item.label).split(' \\u00b7 ');",
-      "  if (p.length < 3) return '<div>' + escape(item.label) + '</div>';",
+      "  var raw = String(item.label);",
+      "  var tip = escape(raw.replace(/ \\u00b7 AI:([^\\u00b7]*)$/, function(_, a) { return a && a !== 'AI' ? ' \\u00b7 AI (' + a + ')' : ' \\u00b7 AI'; }));",
+      "  var p = raw.split(' \\u00b7 ');",
+      "  if (p.length < 3) return '<div title=\"' + tip + '\">' + escape(raw) + '</div>';",
       "  var ai = '';",
       "  if (p.length >= 4 && /^AI:/.test(p[p.length - 1])) { ai = p.pop().slice(3); }",
       "  var badge = ai ? '<span class=\"wdg-ai\">' + escape(ai === 'AI' ? 'AI' : ai) + '</span>' : '';",
-      "  return '<div class=\"wdg-opt\"><span class=\"wdg-sha\">' + escape(p[0]) + '</span>' + badge + '<span class=\"wdg-subj\">' + escape(p[2]) + '</span></div>';",
+      "  return '<div class=\"wdg-opt\" title=\"' + tip + '\"><span class=\"wdg-sha\">' + escape(p[0]) + '</span>' + badge + '<span class=\"wdg-subj\">' + escape(p[2]) + '</span></div>';",
       "}}"))
   )
 }
@@ -110,15 +115,18 @@ file_select_options <- function() {
   list(
     searchField = list("label", "value"),
     maxOptions = 2000,
+    onDropdownOpen = I("function($dd) { if (window.wdgPositionDropdown) window.wdgPositionDropdown(this, $dd); }"),
     render = I(paste0(
       "{option: function(item, escape) {",
-      "  var m = String(item.label).match(/^([AMDRC]) \\u00b7 (.*)$/);",
-      "  if (!m) return '<div class=\"wdg-opt\"><span class=\"wdg-subj\">' + escape(item.label) + '</span></div>';",
-      "  return '<div class=\"wdg-opt\"><span class=\"wdg-st wdg-st-' + m[1] + '\">' + m[1] + '</span><span class=\"wdg-subj\">' + escape(m[2]) + '</span></div>';",
+      "  var raw = String(item.label);",
+      "  var m = raw.match(/^([AMDRC]) \\u00b7 (.*)$/);",
+      "  if (!m) return '<div class=\"wdg-opt\" title=\"' + escape(raw) + '\"><span class=\"wdg-subj\">' + escape(raw) + '</span></div>';",
+      "  return '<div class=\"wdg-opt\" title=\"' + escape(m[2]) + '\"><span class=\"wdg-st wdg-st-' + m[1] + '\">' + m[1] + '</span><span class=\"wdg-subj\">' + escape(m[2]) + '</span></div>';",
       "}, item: function(item, escape) {",
-      "  var m = String(item.label).match(/^([AMDRC]) \\u00b7 (.*)$/);",
-      "  if (!m) return '<div>' + escape(item.label) + '</div>';",
-      "  return '<div class=\"wdg-opt\"><span class=\"wdg-st wdg-st-' + m[1] + '\">' + m[1] + '</span><span class=\"wdg-subj\">' + escape(m[2]) + '</span></div>';",
+      "  var raw = String(item.label);",
+      "  var m = raw.match(/^([AMDRC]) \\u00b7 (.*)$/);",
+      "  if (!m) return '<div title=\"' + escape(raw) + '\">' + escape(raw) + '</div>';",
+      "  return '<div class=\"wdg-opt\" title=\"' + escape(m[2]) + '\"><span class=\"wdg-st wdg-st-' + m[1] + '\">' + m[1] + '</span><span class=\"wdg-subj\">' + escape(m[2]) + '</span></div>';",
       "}}"))
   )
 }
@@ -148,27 +156,43 @@ file_choices <- function(files, changed_df, source = "head") {
 
 gadget_css <- function(dark = FALSE) {
   vars <- if (dark) {
-    ":root { --wdg-ai: #c084fc; --wdg-ai-bg: rgba(192,132,252,.18); --wdg-st-a: #7ee787; --wdg-st-m: #e3b341; --wdg-st-d: #ff9b93; --wdg-st-r: #c084fc; }"
+    ":root { --wdg-ai: #c084fc; --wdg-ai-bg: rgba(192,132,252,.18); --wdg-st-a: #7ee787; --wdg-st-m: #e3b341; --wdg-st-d: #ff9b93; --wdg-st-r: #c084fc; --wdg-dd-shadow: 0 8px 24px rgba(0,0,0,.45); }"
   } else {
-    ":root { --wdg-ai: #7c3aed; --wdg-ai-bg: rgba(124,58,237,.12); --wdg-st-a: #1a7f37; --wdg-st-m: #9a6700; --wdg-st-d: #b3261e; --wdg-st-r: #7c3aed; }"
+    ":root { --wdg-ai: #7c3aed; --wdg-ai-bg: rgba(124,58,237,.12); --wdg-st-a: #1a7f37; --wdg-st-m: #9a6700; --wdg-st-d: #b3261e; --wdg-st-r: #7c3aed; --wdg-dd-shadow: 0 8px 24px rgba(0,0,0,.16); }"
   }
   paste0(vars, "
   html, body { height: 100%; }
+  html:fullscreen, html:-webkit-full-screen { background-color: var(--bs-body-bg); }
   .wdg-bar { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap;
     padding: 8px 12px 10px; border-bottom: 1px solid var(--bs-border-color); }
   .wdg-field { flex: 1 1 210px; min-width: 170px; }
   .wdg-file { flex: 1.15 1 220px; }
+  .wdg-base, .wdg-compare { flex: 1.35 1 260px; }
   .wdg-field .shiny-input-container, .wdg-field .form-group { width: 100% !important; margin-bottom: 0; }
   .wdg-field label { font-size: 11.5px; color: var(--bs-secondary-color); margin-bottom: 3px; font-weight: 400; }
-  .wdg-bar .selectize-input { min-height: 32px; padding: 5px 10px; font-size: 13px; border-radius: 7px;
+  .wdg-bar .selectize-input { min-height: 32px; padding: 5px 26px 5px 10px; font-size: 13px; border-radius: 7px;
     box-shadow: none; white-space: nowrap; overflow: hidden; }
-  .wdg-bar .selectize-dropdown { font-size: 13px; }
+  .wdg-bar .selectize-input > input { max-width: 100%; }
+  .wdg-bar .selectize-dropdown .option.active .wdg-ai {
+    color: #ffffff; border-color: rgba(255, 255, 255, .7); background: rgba(255, 255, 255, .18); }
+  .wdg-bar .selectize-dropdown { font-size: 13px; z-index: 1040; box-shadow: var(--wdg-dd-shadow); }
+  .wdg-base .selectize-dropdown, .wdg-compare .selectize-dropdown, .wdg-theirs .selectize-dropdown {
+    min-width: min(560px, 88vw); width: max-content !important; max-width: min(780px, 94vw); }
+  .wdg-file .selectize-dropdown {
+    min-width: min(340px, 88vw); width: max-content !important; max-width: min(640px, 94vw); }
+  .wdg-bar .selectize-dropdown.wdg-dd-right { left: auto !important; right: 0 !important; }
+  .wdg-bar .selectize-dropdown-content { max-height: min(420px, 60vh); }
+  .wdg-bar .selectize-dropdown .option { padding: 6px 10px; }
   .wdg-opt { display: flex; gap: 6px; align-items: baseline; white-space: nowrap; overflow: hidden; }
-  .wdg-sha { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-weight: 600; font-size: 12px; }
-  .wdg-date { color: var(--bs-secondary-color); font-size: 12px; min-width: 3.8em; }
-  .wdg-subj { overflow: hidden; text-overflow: ellipsis; }
+  .wdg-sha { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-weight: 600; font-size: 12px;
+    flex: none; white-space: nowrap; }
+  .wdg-date { color: var(--bs-secondary-color); font-size: 12px; min-width: 3.8em; flex: none; white-space: nowrap; }
+  .wdg-subj { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .wdg-bar .selectize-dropdown .wdg-opt { white-space: normal; line-height: 1.35; align-items: baseline; }
+  .wdg-bar .selectize-dropdown .wdg-subj { flex: 1 1 auto; white-space: normal; display: -webkit-box;
+    -webkit-box-orient: vertical; -webkit-line-clamp: 2; word-break: break-word; }
   .wdg-ai { display: inline-block; font-size: 10.5px; font-weight: 600; line-height: 1.25;
-    padding: 1px 5px; border-radius: 999px; flex: none;
+    padding: 1px 5px; border-radius: 999px; flex: none; white-space: nowrap;
     color: var(--wdg-ai); background: var(--wdg-ai-bg); border: 1px solid var(--wdg-ai); }
   .wdg-st { display: inline-block; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
     font-size: 11px; font-weight: 700; width: 1.35em; text-align: center; border-radius: 4px; flex: none; }
@@ -218,6 +242,68 @@ gadget_css <- function(dark = FALSE) {
 
 gadget_js <- function() {
   "
+  function wdgFsEl() {
+    return document.fullscreenElement || document.webkitFullscreenElement ||
+      document.mozFullScreenElement || document.msFullscreenElement || null;
+  }
+  function wdgSyncFs() {
+    var btn = document.querySelector('[data-wdg-fs]');
+    if (!btn) return;
+    var on = !!wdgFsEl();
+    btn.textContent = on ? 'Exit full screen' : 'Full screen';
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.title = on ? 'Exit full screen (Esc)' : 'Toggle full screen';
+  }
+  function wdgFsFallback() {
+    var msg = 'Full screen is blocked in this viewer. Use Pop out to open in a resizable browser window.';
+    if (window.Shiny && Shiny.notifications && Shiny.notifications.show) {
+      Shiny.notifications.show({ html: msg, type: 'warning', duration: 4500 });
+    } else {
+      var btn = document.querySelector('[data-wdg-fs]');
+      if (btn) btn.title = msg;
+    }
+  }
+  function wdgExitFs() {
+    var exit = document.exitFullscreen || document.webkitExitFullscreen ||
+      document.mozCancelFullScreen || document.msExitFullscreen;
+    if (!exit) return;
+    try {
+      var res = exit.call(document);
+      if (res && typeof res.catch === 'function') res.catch(function() {});
+    } catch (e) {}
+  }
+  function wdgAdjustDd(dd) {
+    if (!dd || !dd.offsetWidth) return;
+    var ctrl = dd.parentElement;
+    if (!ctrl) return;
+    dd.classList.remove('wdg-dd-right');
+    dd.style.removeProperty('right');
+    dd.style.left = '0px';
+    var vw = document.documentElement.clientWidth || window.innerWidth;
+    var pad = 12;
+    var ctrlRect = ctrl.getBoundingClientRect();
+    var ddWidth = dd.offsetWidth;
+    if (ctrlRect.left + ddWidth <= vw - pad) return;
+    if (ctrlRect.right - ddWidth >= pad) {
+      dd.classList.add('wdg-dd-right');
+      return;
+    }
+    var targetLeft = Math.max(pad, vw - pad - ddWidth);
+    dd.style.left = Math.round(targetLeft - ctrlRect.left) + 'px';
+  }
+  window.wdgPositionDropdown = function(inst, $dd) {
+    var dd = $dd && ($dd[0] || $dd);
+    if (inst && !inst._wdgPosHooked && typeof inst.positionDropdown === 'function') {
+      var origPos = inst.positionDropdown;
+      inst._wdgPosHooked = true;
+      inst.positionDropdown = function() {
+        origPos.apply(this, arguments);
+        wdgAdjustDd(this.$dropdown && this.$dropdown[0]);
+      };
+    }
+    wdgAdjustDd(dd);
+  };
   $(document).on('shiny:connected', function() {
     Shiny.addCustomMessageHandler('wdg-mode', function(m) {
       document.querySelector('.wdg-bar').classList.toggle('is-three', !!m.three);
@@ -234,11 +320,58 @@ gadget_js <- function() {
       var btn = document.getElementById('undo_revert');
       if (btn && m) btn.textContent = m.n > 1 ? 'Undo revert (' + m.n + ')' : 'Undo revert';
     });
+    Shiny.addCustomMessageHandler('wdg-popout', function(m) {
+      var u = (m && m.url) || window.location.href;
+      var w = window.open(u, '_blank');
+      if (!w && window.Shiny && Shiny.notifications && Shiny.notifications.show) {
+        Shiny.notifications.show({
+          html: 'Could not open a browser window automatically. Open ' + u + ' in your browser.',
+          type: 'warning',
+          duration: 6000
+        });
+      }
+    });
   });
   $(document).on('click', '.wdg-cfile', function() {
     var p = this.getAttribute('data-path');
     if (p && window.Shiny) {
       Shiny.setInputValue('wdg_pick_file', { path: p, nonce: Date.now() }, { priority: 'event' });
+    }
+  });
+  $(document).on('click', '[data-wdg-fs]', function() {
+    if (wdgFsEl()) {
+      wdgExitFs();
+      return;
+    }
+    var root = document.documentElement;
+    var req = root && (root.requestFullscreen || root.webkitRequestFullscreen ||
+      root.mozRequestFullScreen || root.msRequestFullscreen);
+    if (!req || document.fullscreenEnabled === false) {
+      wdgFsFallback();
+      return;
+    }
+    try {
+      var res = req.call(root);
+      if (res && typeof res.catch === 'function') {
+        res.catch(function() { wdgFsFallback(); });
+      }
+    } catch (e) {
+      wdgFsFallback();
+    }
+  });
+  document.addEventListener('fullscreenchange', wdgSyncFs);
+  document.addEventListener('webkitfullscreenchange', wdgSyncFs);
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape' && wdgFsEl()) {
+      e.preventDefault();
+      e.stopPropagation();
+      wdgExitFs();
+    }
+  }, true);
+  window.addEventListener('resize', function() {
+    var open = document.querySelectorAll('.wdg-bar .selectize-dropdown');
+    for (var i = 0; i < open.length; i++) {
+      if (open[i].style.display !== 'none' && open[i].offsetWidth) wdgAdjustDd(open[i]);
     }
   });
   "
@@ -307,6 +440,17 @@ gadget_ui <- function(files, selected, dark = FALSE, three_way = FALSE,
                             title = "View review progress and export a Markdown or JSON record"),
         shiny::actionButton("save", "Save HTML", class = "btn-outline-secondary",
                             title = "Save this diff as one HTML file to share"),
+        htmltools::tags$button(
+          id = "fullscreen",
+          type = "button",
+          class = "btn btn-outline-secondary",
+          `data-wdg-fs` = "",
+          `aria-pressed` = "false",
+          title = "Toggle full screen",
+          "Full screen"
+        ),
+        shiny::actionButton("popout", "Pop out", class = "btn-outline-secondary",
+                            title = "Open in a resizable web browser window"),
         shiny::actionButton("done", "Done", class = "btn-primary")
       )
     ),
@@ -363,8 +507,26 @@ default_refs <- function(three, commits, repo, file, merge, refs, head_branch, e
   list(compare = "WORKTREE", base = base, theirs = theirs, extra = extra)
 }
 
+session_url <- function(cd) {
+  if (is.null(cd)) return(NULL)
+  proto <- cd$url_protocol %||% ""
+  host <- cd$url_hostname %||% ""
+  if (!nzchar(proto) || !nzchar(host)) return(NULL)
+  port <- cd$url_port %||% ""
+  path <- cd$url_pathname %||% "/"
+  if (!nzchar(path)) path <- "/"
+  search <- cd$url_search %||% ""
+  port_part <- if (nzchar(port)) paste0(":", port) else ""
+  paste0(proto, "//", host, port_part, path, search)
+}
+
 gadget_server <- function(repo, theme, start, changed = NULL, open_changed = FALSE) {
+  active_sessions <- new.env(parent = emptyenv())
+  active_sessions$n <- 0L
+  active_sessions$handoff <- NULL
+
   function(input, output, session) {
+    active_sessions$n <- active_sessions$n + 1L
     meaning_serve()
     refs <- git_refs(repo)
     head_branch <- git_head_branch(repo)
@@ -379,6 +541,25 @@ gadget_server <- function(repo, theme, start, changed = NULL, open_changed = FAL
     cache <- new_cache()
     first <- TRUE
     prefer_checkpoint <- FALSE
+
+    handoff <- active_sessions$handoff
+    active_sessions$handoff <- NULL
+    start_cur <- if (!is.null(handoff)) handoff else start
+    handoff_file <- if (!is.null(handoff) && !is.null(handoff$file) && nzchar(handoff$file)) handoff$file else NULL
+    handoff_three <- if (!is.null(handoff) && !is.null(handoff$three)) isTRUE(handoff$three) else NULL
+    handoff_skips <- 0L
+    if (!is.null(handoff)) {
+      if (!is.null(handoff_file)) {
+        shiny::updateSelectizeInput(session, "file", selected = handoff_file)
+      }
+      if (!is.null(handoff_three)) {
+        bslib::update_switch("three", value = handoff_three, session = session)
+      }
+      if (isTRUE(handoff$open_changed)) {
+        drawer_open(TRUE)
+        session$sendCustomMessage("wdg-changed-open", list(open = TRUE))
+      }
+    }
 
     refresh_changed <- function() {
       has_checkpoint <<- !is.na(git_rev(CHECKPOINT_REF, repo))
@@ -403,15 +584,27 @@ gadget_server <- function(repo, theme, start, changed = NULL, open_changed = FAL
     })
 
     shiny::observeEvent(list(input$file, input$three), {
+      if (first && (!is.null(handoff_file) || !is.null(handoff_three))) {
+        wait_file <- !is.null(handoff_file) && !identical(input$file, handoff_file)
+        wait_three <- !is.null(handoff_three) && !identical(isTRUE(input$three), handoff_three)
+        if ((wait_file || wait_three) && handoff_skips < 2L) {
+          handoff_skips <<- handoff_skips + 1L
+          if (!wait_file) handoff_file <<- NULL
+          if (!wait_three) handoff_three <<- NULL
+          return()
+        }
+        handoff_file <<- NULL
+        handoff_three <<- NULL
+      }
       three <- isTRUE(input$three)
       cm <- commits()
       has_ed <- !is.null(editor_text())
       d <- default_refs(three, cm, repo, input$file, merge, refs, head_branch,
                         editor = has_ed)
       if (first) {                                   # honour explicit arguments once
-        d$base <- start$base %||% d$base
-        d$compare <- start$compare %||% d$compare
-        if (three) d$theirs <- start$theirs %||% d$theirs
+        d$base <- start_cur$base %||% d$base
+        d$compare <- start_cur$compare %||% d$compare
+        if (three) d$theirs <- start_cur$theirs %||% d$theirs
         first <<- FALSE
       } else if (!three && has_checkpoint &&
                  (prefer_checkpoint || identical(shiny::isolate(input$base), "CHECKPOINT"))) {
@@ -727,9 +920,35 @@ gadget_server <- function(repo, theme, start, changed = NULL, open_changed = FAL
                                 list(id = "diff", status = if (is.null(res)) "ready" else "failed", message = res))
     })
     shiny::observeEvent(input$save, save_from_gadget(payload(), repo, input$file))
+    shiny::observeEvent(input$popout, {
+      active_sessions$handoff <- list(
+        file = input$file,
+        base = input$base,
+        compare = input$compare,
+        theirs = input$theirs,
+        three = isTRUE(input$three),
+        open_changed = isTRUE(drawer_open())
+      )
+      url <- session_url(session$clientData)
+      opened <- !is.null(url) && isTRUE(tryCatch({
+        utils::browseURL(url)
+        TRUE
+      }, error = function(e) FALSE))
+      if (opened) {
+        shiny::showNotification(
+          "Opened in browser. You can close this window; the browser tab stays active until you close it or click Done.",
+          duration = 6
+        )
+      } else {
+        session$sendCustomMessage("wdg-popout", list(url = url %||% ""))
+      }
+    })
     shiny::observeEvent(input$done, close())
     shiny::observeEvent(input$diff_close, close())
-    session$onSessionEnded(function() shiny::stopApp(invisible(NULL)))
+    session$onSessionEnded(function() {
+      active_sessions$n <- max(0L, active_sessions$n - 1L)
+      if (active_sessions$n == 0L) shiny::stopApp(invisible(NULL))
+    })
   }
 }
 

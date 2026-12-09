@@ -300,7 +300,7 @@
         var aiTag = it.ai ? (it.ai === 'AI' ? 'AI commit' : 'AI (' + it.ai + ')') : '';
         var tip = [it.short, it.date, it.subject, it.author, aiTag].filter(Boolean).join(' \u00b7 ');
         var cls = 'wd-dot' + (it.ref === hist.base ? ' is-base' : '') + (it.ref === hist.compare ? ' is-compare' : '') + (it.ref === 'WORKTREE' ? ' is-wt' : '') + (it.ai ? ' is-ai' : '');
-        h += '<button type="button" class="' + cls + '" data-i="' + i + '" style="left:' + x.toFixed(3) + '%;width:' + (2 * r) + 'px;height:' + (2 * r) + 'px" title="' + esc(tip) + '" aria-label="' + esc(tip) + '"></button>';
+        h += '<button type="button" class="' + cls + '" data-i="' + i + '" style="left:' + x.toFixed(3) + '%;width:' + (2 * r) + 'px;height:' + (2 * r) + 'px" aria-label="' + esc(tip) + '"></button>';
       });
       var bi = indexOfRef(items, hist.base), ci = indexOfRef(items, hist.compare);
       if (bi >= 0) h += '<div class="wd-handle wd-h-base" data-side="base" style="left:' + pos(bi, n) + '%" title="Base (left pane): drag, or press [ and ]">B</div>';
@@ -321,6 +321,56 @@
       var i = indexOfRef(state.histItems, side === 'base' ? hist.base : hist.compare);
       if (i < 0) return;
       pick(side, Math.max(0, Math.min(state.histItems.length - 1, i + dir)));
+    }
+
+    function histTipHtml(it) {
+      var hist = payload.history || {};
+      var isWt = it.ref === 'WORKTREE';
+      var refLabel = isWt ? 'Working tree' : (it.short || it.ref || '');
+      var roles = '';
+      if (it.ref === hist.base) roles += '<span class="wd-htip-role is-base">Base</span>';
+      if (it.ref === hist.compare) roles += '<span class="wd-htip-role is-compare">Compare</span>';
+      var head = '<div class="wd-htip-head">' +
+        '<span class="wd-htip-ref' + (isWt ? ' is-wt' : '') + '">' + esc(refLabel) + '</span>' +
+        aiBadge(it.ai) + roles +
+        (it.date ? '<span class="wd-htip-date">' + esc(it.date) + '</span>' : '') +
+        '</div>';
+      var subj = isWt && it.subject === 'Working tree' ? '' : (it.subject || '');
+      var body = subj ? '<div class="wd-htip-subj">' + esc(subj) + '</div>' : '';
+      var foot = '<div class="wd-htip-foot">' +
+        (it.author ? '<span class="wd-htip-author">' + esc(it.author) + '</span>' : '') +
+        '<span class="wd-htip-hint">Click: Base \u00b7 Shift+click: Compare</span>' +
+        '</div>';
+      return head + body + foot;
+    }
+
+    function showHistTip(dot) {
+      var idx = +dot.getAttribute('data-i');
+      if (!state.histItems || isNaN(idx) || idx < 0 || idx >= state.histItems.length) return;
+      var tip = root.querySelector('.wd-htip');
+      if (!tip) return;
+      if (state.htipIdx !== idx || tip.hidden) {
+        tip.innerHTML = histTipHtml(state.histItems[idx]);
+        tip.hidden = false;
+        state.htipIdx = idx;
+      }
+      var dr = dot.getBoundingClientRect(), br = root.getBoundingClientRect();
+      var cx = (dr.left + dr.right) / 2 - br.left;
+      var w = tip.offsetWidth;
+      var pad = 8;
+      var maxLeft = Math.max(pad, root.clientWidth - w - pad);
+      var left = Math.max(pad, Math.min(cx - w / 2, maxLeft));
+      var top = dr.bottom - br.top + 8;
+      tip.style.left = Math.round(left) + 'px';
+      tip.style.top = Math.round(top) + 'px';
+      var arrowX = Math.max(10, Math.min(w - 10, cx - left));
+      tip.style.setProperty('--wd-htip-x', Math.round(arrowX) + 'px');
+    }
+
+    function hideHistTip() {
+      state.htipIdx = -1;
+      var tip = root.querySelector('.wd-htip');
+      if (tip) tip.hidden = true;
     }
 
     /* ---------------- headers ---------------- */
@@ -799,6 +849,21 @@
       if (id !== null && id !== undefined) root.querySelectorAll('.z' + id).forEach(function (e) { e.classList.add('on'); });
     }
 
+    function meaningItemFromEl(el) {
+      var M = state.mean;
+      if (!M || !el || !el.className) return null;
+      var re = /\bz(\d+)\b/g, m, best = null, bestSev = -1;
+      while ((m = re.exec(el.className))) {
+        var id = +m[1], it = M.items[id];
+        if (!it || !Meaning.TO_CHECK[it.verdict]) continue;
+        var key = it.anchor.ci + ':' + it.anchor.line;
+        if (!M.slots[key]) continue;
+        var sev = Meaning.SEV[it.verdict] || 0;
+        if (!best || sev > bestSev) { best = it; bestSev = sev; }
+      }
+      return best;
+    }
+
     function openPop(key, focus) {
       var M = state.mean;
       if (!M || !M.slots[key]) return;
@@ -1033,10 +1098,12 @@
         '<div class="wd-help wd-rpanel" hidden role="dialog" aria-label="Risk flags"><div class="wd-help-card wd-mcard wd-rcard"></div></div>' +
         '<div class="wd-float" hidden><button type="button" class="wd-btn" data-act="copy">Copy</button>' +
         (hooks.shiny ? '<button type="button" class="wd-btn" data-act="restore">Restore</button>' : '') + '</div>' +
+        '<div class="wd-htip" role="tooltip" hidden></div>' +
         '<div class="wd-toast" role="status" aria-live="polite"></div>';
       state.scroll = root.querySelector('.wd-scroll');
       state.rowEls = root.querySelectorAll('.wd-bstart');
       state.mpop = null;
+      state.htipIdx = -1;
       sizeColumns();
       updatePos();
       if (state.helpOpen) root.querySelector('.wd-help').hidden = false;
@@ -1246,6 +1313,7 @@
         if (state.mpop && state.mpop.key === key) closePop(); else openPop(key);
         return;
       }
+      var prevPop = state.mpop;
       if (state.mpop && !e.target.closest('.wd-mpop')) closePop();
       var t = e.target.closest('[data-act]');
       if (t && root.contains(t)) {
@@ -1276,7 +1344,20 @@
         goto(+m.getAttribute('data-bi')); return;
       }
       var d = e.target.closest('.wd-dot');
-      if (d) { pick(e.shiftKey || e.altKey ? 'compare' : 'base', +d.getAttribute('data-i')); }
+      if (d) { hideHistTip(); pick(e.shiftKey || e.altKey ? 'compare' : 'base', +d.getAttribute('data-i')); return; }
+      if (state.meanOn && state.mean) {
+        var hit = e.target.closest('.mt, .mz');
+        if (hit && root.contains(hit)) {
+          var win = root.ownerDocument.defaultView;
+          var sel = win && win.getSelection && win.getSelection();
+          if (sel && String(sel).trim()) return;
+          var it = meaningItemFromEl(hit);
+          if (it) {
+            var mkey = it.anchor.ci + ':' + it.anchor.line;
+            if (!(prevPop && prevPop.key === mkey && prevPop.focus === it.id)) openPop(mkey, it.id);
+          }
+        }
+      }
     });
 
     root.addEventListener('dblclick', function (e) {
@@ -1288,6 +1369,9 @@
     });
 
     root.addEventListener('mouseover', function (e) {
+      var dot = e.target && e.target.closest ? e.target.closest('.wd-dot') : null;
+      if (dot && root.contains(dot)) showHistTip(dot);
+      else if (state.htipIdx >= 0) hideHistTip();
       var inRow = e.target.closest('.wd-row.wd-inblk');
       var hb = inRow ? inRow.getAttribute('data-b') : null;
       if (hb !== state.hoverBlk) {
@@ -1313,8 +1397,27 @@
       fl.hidden = false;
     });
 
+    root.addEventListener('mouseout', function (e) {
+      var dot = e.target && e.target.closest ? e.target.closest('.wd-dot') : null;
+      if (dot && (!e.relatedTarget || !dot.contains(e.relatedTarget))) hideHistTip();
+    });
+
+    root.addEventListener('focusin', function (e) {
+      var dot = e.target && e.target.closest ? e.target.closest('.wd-dot') : null;
+      if (dot && root.contains(dot)) showHistTip(dot);
+    });
+
+    root.addEventListener('focusout', function (e) {
+      if (e.target && e.target.closest && e.target.closest('.wd-dot')) hideHistTip();
+    });
+
+    root.addEventListener('scroll', hideHistTip, true);
+    var viewWin = root.ownerDocument.defaultView;
+    if (viewWin) viewWin.addEventListener('scroll', hideHistTip, true);
+
     // dragging history handles
     root.addEventListener('pointerdown', function (e) {
+      hideHistTip();
       var hd = e.target.closest('.wd-handle'); if (!hd) return;
       e.preventDefault();
       var track = root.querySelector('.wd-track'), side = hd.getAttribute('data-side');
@@ -1347,6 +1450,8 @@
         var rpanel = root.querySelector('.wd-rpanel');
         if (rpanel && !rpanel.hidden) { act('rpanel-close'); e.preventDefault(); return; }
         if (state.mpop) { var back = state.mpop.key; closePop(); var bb = root.querySelector('.wd-mslot[data-mk="' + back + '"] .wd-mb'); if (bb) bb.focus(); e.preventDefault(); return; }
+        var htip = root.querySelector('.wd-htip');
+        if (htip && !htip.hidden) { hideHistTip(); e.preventDefault(); return; }
         emit('close', Date.now()); return;
       }
       if (k === '[') { stepHistory('base', -1); e.preventDefault(); return; }
@@ -1391,6 +1496,7 @@
         if (state.unsub) { state.unsub(); state.unsub = null; }
         clearTimeout(state.redrawTimer);
         root.ownerDocument.removeEventListener('keydown', onKey);
+        if (viewWin) viewWin.removeEventListener('scroll', hideHistTip, true);
         INSTANCES = INSTANCES.filter(function (r) { return r !== root; });
         if (ACTIVE === root) ACTIVE = null;
         if (mq && mq.removeEventListener) mq.removeEventListener('change', onScheme);
