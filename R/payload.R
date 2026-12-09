@@ -18,11 +18,12 @@ detect_lang <- function(path) {
          md = , markdown = "markdown",
          yml = , yaml = "yaml",
          bib = "bibtex", tex = "latex",
+         docx = "markdown",
          py = "python", sh = "bash", sql = "sql", js = "js",
          "text")
 }
 
-SUPPORTED_EXT <- c("r", "qmd", "rmd", "md", "markdown", "yml", "yaml", "bib", "tex")
+SUPPORTED_EXT <- c("r", "qmd", "rmd", "md", "markdown", "yml", "yaml", "bib", "tex", "docx")
 
 is_supported <- function(paths) {
   tolower(vapply(paths, file_ext, "")) %in% SUPPORTED_EXT
@@ -41,6 +42,85 @@ IMAGE_MIME <- c(
 is_image <- function(paths) {
   if (!length(paths)) return(logical(0))
   tolower(vapply(paths, file_ext, "")) %in% IMAGE_EXT
+}
+
+is_docx <- function(paths) {
+  if (!length(paths)) return(logical(0))
+  tolower(vapply(paths, file_ext, "", USE.NAMES = FALSE)) == "docx"
+}
+
+encode_image_data_uri <- function(bytes, path, max_bytes = 4e6, fallback_path = NULL) {
+  if (is.null(bytes) || !length(bytes)) return(NULL)
+  nbytes <- length(bytes)
+  if (nbytes > max_bytes) {
+    return(list(uri = NULL, bytes = nbytes, too_large = TRUE))
+  }
+  ext <- tolower(file_ext(path))
+  mime <- unname(IMAGE_MIME[ext])
+  if (is.na(mime) && !is.null(fallback_path)) {
+    mime <- unname(IMAGE_MIME[tolower(file_ext(fallback_path))])
+  }
+  if (is.na(mime)) return(NULL)
+  b64 <- gsub("[\r\n]", "", jsonlite::base64_enc(bytes))
+  list(uri = paste0("data:", mime, ";base64,", b64), bytes = nbytes, too_large = FALSE)
+}
+
+find_pandoc_exe <- function() {
+  exe <- unname(Sys.which("pandoc"))
+  if (nzchar(exe)) return(exe)
+  if (requireNamespace("rmarkdown", quietly = TRUE)) {
+    fp <- tryCatch(rmarkdown::find_pandoc(), error = function(e) NULL)
+    if (!is.null(fp) && !is.null(fp$dir) && nzchar(fp$dir)) {
+      cands <- if (.Platform$OS.type == "windows") c("pandoc.exe", "pandoc") else "pandoc"
+      for (nm in cands) {
+        p <- file.path(fp$dir, nm)
+        if (file.exists(p)) return(p)
+      }
+    }
+  }
+  env_dir <- Sys.getenv("RSTUDIO_PANDOC", unset = "")
+  if (nzchar(env_dir)) {
+    cands <- if (.Platform$OS.type == "windows") c("pandoc.exe", "pandoc") else "pandoc"
+    for (nm in cands) {
+      p <- file.path(env_dir, nm)
+      if (file.exists(p)) return(p)
+    }
+  }
+  ""
+}
+
+docx_raw_to_markdown <- function(bytes, pandoc_exe = find_pandoc_exe()) {
+  if (is.null(bytes)) return(NULL)
+  if (!length(bytes)) return("")
+  if (is.null(pandoc_exe) || !nzchar(pandoc_exe)) {
+    return(structure(NA_character_, reason = "docx",
+                     note = "install pandoc to diff .docx files"))
+  }
+  in_file <- tempfile("worddiff-docx-", fileext = ".docx")
+  out_file <- tempfile("worddiff-docx-", fileext = ".md")
+  err_file <- tempfile("worddiff-docx-", fileext = ".err")
+  on.exit(unlink(c(in_file, out_file, err_file)), add = TRUE)
+  writeBin(bytes, in_file)
+  status <- suppressWarnings(
+    system2(
+      pandoc_exe,
+      c("-f", "docx", "-t", "markdown", "--wrap=none",
+        shQuote(in_file), "-o", shQuote(out_file)),
+      stdout = FALSE, stderr = err_file
+    )
+  )
+  if (!identical(as.integer(status), 0L) || !file.exists(out_file)) {
+    return(structure(NA_character_, reason = "docx",
+                     note = "pandoc could not convert this .docx file"))
+  }
+  sz <- file.size(out_file)
+  txt <- if (is.na(sz) || sz == 0) "" else raw_to_text(read_raw_retry(out_file, sz))
+  if (is.null(txt) || (length(txt) == 1L && is.na(txt))) {
+    return(structure(NA_character_, reason = "docx",
+                     note = "pandoc could not convert this .docx file"))
+  }
+  attr(txt, "note") <- "converted via pandoc"
+  txt
 }
 
 as_text <- function(x) {
@@ -133,16 +213,13 @@ pane_for_ref <- function(ref, file, repo, commits = NULL, editor_text = NULL, ca
     note <- NULL
     data_uri <- NULL
     nbytes <- NULL
-    if (!is.null(bytes) && length(bytes) > 0L) {
-      nbytes <- length(bytes)
-      if (nbytes <= 4e6) {
-        ext <- tolower(file_ext(path))
-        mime <- unname(IMAGE_MIME[ext])
-        if (is.na(mime)) mime <- unname(IMAGE_MIME[tolower(file_ext(file))])
-        b64 <- gsub("[\r\n]", "", jsonlite::base64_enc(bytes))
-        data_uri <- paste0("data:", mime, ";base64,", b64)
-      } else {
+    enc <- encode_image_data_uri(bytes, path, max_bytes = 4e6, fallback_path = file)
+    if (!is.null(enc)) {
+      nbytes <- enc$bytes
+      if (isTRUE(enc$too_large)) {
         note <- "image too large to preview"
+      } else {
+        data_uri <- enc$uri
       }
     }
     if (!is.null(note)) lab$sublabel <- paste(c(lab$sublabel, note), collapse = " \u00b7 ")
@@ -151,6 +228,35 @@ pane_for_ref <- function(ref, file, repo, commits = NULL, editor_text = NULL, ca
                 editable = ref %in% c("WORKTREE", "EDITOR"))
     if (!is.null(data_uri)) out$image <- data_uri
     if (!is.null(nbytes)) out$bytes <- nbytes
+    if (!is.null(lab$ai) && nzchar(lab$ai)) out$ai <- lab$ai
+    return(out)
+  }
+  if (is_docx(path) && !identical(ref, "EDITOR")) {
+    text <- NULL
+    if (cacheable && exists(key, envir = cache, inherits = FALSE)) {
+      cached <- get(key, envir = cache)
+      text <- cached$text
+      path <- cached$path
+    } else {
+      bytes <- git_read_raw(ref, path, repo)
+      if (is.null(bytes) && !is.null(commits) && nrow(commits) && !(ref %in% SPECIAL_REFS)) {
+        for (p in setdiff(unique(commits$path), path)) {          # file renamed since
+          bytes <- git_read_raw(ref, p, repo)
+          if (!is.null(bytes)) { path <- p; break }
+        }
+      }
+      text <- docx_raw_to_markdown(bytes)
+      if (cacheable) assign(key, list(text = text, path = path), envir = cache)
+    }
+    lab <- ref_label(ref, path, file, commits, repo)
+    note <- attr(text, "note") %||% (if (length(text) == 1 && is.na(text)) {
+      "install pandoc to diff .docx files"
+    })
+    if (length(text) == 1 && is.na(text)) text <- NULL
+    if (!is.null(note)) lab$sublabel <- paste(c(lab$sublabel, note), collapse = " \u00b7 ")
+    out <- list(text = if (is.null(text)) NULL else as.character(text),
+                label = lab$label, sublabel = lab$sublabel, ref = ref, path = path,
+                editable = FALSE)
     if (!is.null(lab$ai) && nzchar(lab$ai)) out$ai <- lab$ai
     return(out)
   }

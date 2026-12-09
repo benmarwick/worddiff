@@ -77,10 +77,19 @@ diff_texts <- function(old, new, base = NULL, filename = "file.txt", labels = NU
 #' @inheritParams diff_texts
 #' @return An htmlwidget.
 #' @examples
-#' \dontrun{
-#' diff_refs("analysis/paper.qmd")                  # last commit vs disk
-#' diff_refs("R/fit.R", base = "HEAD~3", compare = "HEAD")
-#' diff_refs("paper.qmd", compare = "main", theirs = "coauthor")  # three-way
+#' if (nzchar(Sys.which("git"))) {
+#'   dir <- tempfile("worddiff-diff-refs-")
+#'   dir.create(dir)
+#'   system2("git", c("-C", shQuote(dir), "init", "-q"))
+#'   f <- file.path(dir, "paper.qmd")
+#'   writeLines("We sampled 40 sites.", f)
+#'   system2("git", c("-C", shQuote(dir), "add", "paper.qmd"))
+#'   system2("git", c("-C", shQuote(dir), "-c", "user.name=Example",
+#'                    "-c", "user.email=example@localhost",
+#'                    "commit", "-q", "-m", "Initial"))
+#'   writeLines("We sampled 42 sites.", f)
+#'   diff_refs(f)
+#'   unlink(dir, recursive = TRUE)
 #' }
 #' @export
 diff_refs <- function(file, base = NULL, compare = "WORKTREE", theirs = NULL, repo = NULL,
@@ -95,7 +104,9 @@ diff_refs <- function(file, base = NULL, compare = "WORKTREE", theirs = NULL, re
     panes <- list(pane_for_ref(base, rel, repo, cm), pane_for_ref(compare, rel, repo, cm))
     doc_text <- panes[[2]]$text %||% panes[[1]]$text
     bib <- bib_keys_for_file(rel, repo, doc_text)
-    assets <- doc_assets_for_file(rel, repo, doc_text)
+    assets <- doc_assets_for_file(rel, repo, doc_text,
+                                  base_text = panes[[1]]$text,
+                                  base_ref = base, compare_ref = compare)
     x <- make_payload("two", panes, rel, view = view, wrap = wrap,
                       ignore_whitespace = ignore_whitespace, theme = theme, meaning = meaning,
                       bib = bib, assets = assets)
@@ -109,7 +120,9 @@ diff_refs <- function(file, base = NULL, compare = "WORKTREE", theirs = NULL, re
                   pane_for_ref(theirs, rel, repo, cm))
     doc_text <- panes[[1]]$text %||% panes[[2]]$text
     bib <- bib_keys_for_file(rel, repo, doc_text)
-    assets <- doc_assets_for_file(rel, repo, doc_text)
+    assets <- doc_assets_for_file(rel, repo, doc_text,
+                                  base_text = panes[[2]]$text,
+                                  base_ref = base, compare_ref = compare)
     x <- make_payload("three", panes, rel, wrap = wrap,
                       ignore_whitespace = ignore_whitespace, theme = theme, meaning = meaning,
                       bib = bib, assets = assets)
@@ -162,6 +175,7 @@ renderWorddiff <- function(expr, env = parent.frame(), quoted = FALSE) {
 #' @examples
 #' out <- tempfile(fileext = ".html")
 #' diff_save(diff_texts("a b c", "a B c"), out)
+#' unlink(out)
 #' @export
 diff_save <- function(x, file, title = NULL) {
   if (!inherits(x, "worddiff")) stop("`x` must be a worddiff widget.", call. = FALSE)

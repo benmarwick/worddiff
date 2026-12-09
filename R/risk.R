@@ -148,28 +148,22 @@ bib_keys_for_file <- function(file, repo, text = NULL) {
 
 DOC_ASSET_EXT <- c("qmd", "rmd", "md", "markdown")
 
-# Scan a Quarto/Markdown document for referenced relative image paths that do
-# not exist on disk (relative to the document directory or repository root).
-# Returns list(missingImages = I(character)) or NULL when none are missing.
-doc_assets_for_file <- function(file, repo, text = NULL) {
-  ext <- tolower(file_ext(file %||% ""))
-  if (!(ext %in% DOC_ASSET_EXT)) return(NULL)
-  if (is.null(text) || !length(text)) return(NULL)
+# Extract unique Markdown image paths from a Quarto/Markdown document,
+# skipping YAML front matter, fenced code blocks, and inline code spans.
+extract_doc_image_refs <- function(text) {
+  if (is.null(text) || !length(text)) return(character(0))
   if (length(text) > 1L) text <- paste(text, collapse = "\n")
-  if (is.na(text) || !nzchar(text)) return(NULL)
+  if (is.na(text) || !nzchar(text)) return(character(0))
 
   lines <- split_lines_exact(text)
-  if (!length(lines)) return(NULL)
+  if (!length(lines)) return(character(0))
 
   start <- 1L
   if (grepl("^---\\s*$", lines[1])) {
     end <- which(grepl("^(---|\\.\\.\\.)\\s*$", lines[-1]))
     if (length(end)) start <- end[1] + 2L
   }
-  if (start > length(lines)) return(NULL)
-
-  repo_norm <- normalizePath(repo, winslash = "/", mustWork = FALSE)
-  doc_dir <- dirname(file.path(repo_norm, file))
+  if (start > length(lines)) return(character(0))
 
   in_fence <- FALSE
   fence_char <- ""
@@ -205,11 +199,76 @@ doc_assets_for_file <- function(file, repo, text = NULL) {
     }
   }
 
-  refs <- unique(refs[nzchar(refs)])
-  if (!length(refs)) return(NULL)
+  unique(refs[nzchar(refs)])
+}
+
+# Lexically normalize a repo-relative path; returns NULL if it escapes the repo.
+normalize_repo_rel <- function(p) {
+  p <- gsub("\\\\", "/", p %||% "")
+  p <- sub("^/+", "", p)
+  if (!nzchar(p)) return(NULL)
+  parts <- strsplit(p, "/", fixed = TRUE)[[1]]
+  stack <- character(0)
+  for (seg in parts) {
+    if (!nzchar(seg) || identical(seg, ".")) next
+    if (identical(seg, "..")) {
+      if (!length(stack)) return(NULL)
+      stack <- stack[-length(stack)]
+    } else {
+      stack <- c(stack, seg)
+    }
+  }
+  if (!length(stack)) return(NULL)
+  paste(stack, collapse = "/")
+}
+
+resolve_asset_repo_paths <- function(img, doc_rel_dir) {
+  clean <- gsub("\\\\", "/", img)
+  cands <- character(0)
+  if (!startsWith(clean, "/")) {
+    joined <- if (nzchar(doc_rel_dir) && !identical(doc_rel_dir, ".")) {
+      paste0(doc_rel_dir, "/", clean)
+    } else {
+      clean
+    }
+    n1 <- normalize_repo_rel(joined)
+    if (!is.null(n1)) cands <- c(cands, n1)
+  }
+  n2 <- normalize_repo_rel(clean)
+  if (!is.null(n2)) cands <- c(cands, n2)
+  unique(cands)
+}
+
+read_asset_at_ref <- function(ref, cands, repo_norm) {
+  if (is.null(ref) || !nzchar(ref) || !length(cands)) return(NULL)
+  eff_ref <- if (identical(ref, "EDITOR")) "WORKTREE" else ref
+  for (cand in cands) {
+    bytes <- git_read_raw(eff_ref, cand, repo_norm)
+    if (!is.null(bytes) && length(bytes) > 0L) {
+      return(list(bytes = bytes, path = cand))
+    }
+  }
+  NULL
+}
+
+# Scan a Quarto/Markdown document for referenced relative image paths that do
+# not exist on disk and (when base_ref/compare_ref are given) build capped
+# base64 data-URI previews for inline visual comparison.
+doc_assets_for_file <- function(file, repo, text = NULL, base_text = NULL,
+                                base_ref = NULL, compare_ref = NULL,
+                                max_bytes = 1500000L, max_images = 6L) {
+  ext <- tolower(file_ext(file %||% ""))
+  if (!(ext %in% DOC_ASSET_EXT)) return(NULL)
+
+  refs_new <- extract_doc_image_refs(text)
+  refs_old <- extract_doc_image_refs(base_text)
+  if (!length(refs_new) && !length(refs_old)) return(NULL)
+
+  repo_norm <- normalizePath(repo, winslash = "/", mustWork = FALSE)
+  doc_dir <- dirname(file.path(repo_norm, file))
 
   missing_images <- character(0)
-  for (img in refs) {
+  for (img in refs_new) {
     if (grepl("^(?:https?://|data:|#|//)", img, ignore.case = TRUE, perl = TRUE)) next
     rel_img <- sub("^/+", "", img)
     cands <- unique(c(
@@ -219,8 +278,38 @@ doc_assets_for_file <- function(file, repo, text = NULL) {
     found <- any(vapply(cands, function(p) file.exists(p) && !dir.exists(p), logical(1)))
     if (!found) missing_images <- c(missing_images, img)
   }
-
   missing_images <- unique(missing_images)
-  if (!length(missing_images)) return(NULL)
-  list(missingImages = I(missing_images))
+
+  previews <- list()
+  if (!is.null(base_ref) || !is.null(compare_ref)) {
+    doc_rel_dir <- dirname(gsub("\\\\", "/", file %||% ""))
+    all_refs <- unique(c(refs_new, refs_old))
+    for (img in all_refs) {
+      if (length(previews) >= max_images) break
+      if (grepl("^(?:https?://|data:|#|//)", img, ignore.case = TRUE, perl = TRUE)) next
+      if (!is_image(img)) next
+      cands <- resolve_asset_repo_paths(img, doc_rel_dir)
+      if (!length(cands)) next
+      b_hit <- read_asset_at_ref(base_ref, cands, repo_norm)
+      c_hit <- read_asset_at_ref(compare_ref, cands, repo_norm)
+      b_enc <- if (!is.null(b_hit)) encode_image_data_uri(b_hit$bytes, b_hit$path, max_bytes = max_bytes, fallback_path = img) else NULL
+      c_enc <- if (!is.null(c_hit)) encode_image_data_uri(c_hit$bytes, c_hit$path, max_bytes = max_bytes, fallback_path = img) else NULL
+      entry <- list()
+      if (!is.null(b_enc) && !is.null(b_enc$uri)) {
+        entry$base <- b_enc$uri
+        entry$baseBytes <- b_enc$bytes
+      }
+      if (!is.null(c_enc) && !is.null(c_enc$uri)) {
+        entry$compare <- c_enc$uri
+        entry$compareBytes <- c_enc$bytes
+      }
+      if (length(entry)) previews[[img]] <- entry
+    }
+  }
+
+  out <- list()
+  if (length(missing_images)) out$missingImages <- I(missing_images)
+  if (length(previews)) out$previews <- previews
+  if (!length(out)) return(NULL)
+  out
 }

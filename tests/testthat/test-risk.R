@@ -110,3 +110,67 @@ test_that("doc_assets_for_file finds missing images and ignores existing, URLs, 
   w <- diff_refs(file.path(repo, "analysis", "chapter.qmd"))
   expect_equal(as.character(w$x$assets$missingImages), "figs/nope.png")
 })
+
+test_that("doc_assets_for_file builds capped base64 image previews across refs", {
+  skip_if_no_git()
+  repo <- make_repo()
+
+  png_v1 <- jsonlite::base64_dec(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+  )
+  png_v2 <- c(png_v1, as.raw(c(0x00, 0x01, 0x02)))
+
+  dir.create(file.path(repo, "analysis", "figs"), recursive = TRUE)
+  writeBin(png_v1, file.path(repo, "analysis", "figs", "plot.png"))
+  writeBin(png_v1, file.path(repo, "analysis", "figs", "old.png"))
+  writeLines(
+    c("# Results", "", "![Plot](figs/plot.png)", "![Old](figs/old.png)"),
+    file.path(repo, "analysis", "chapter.qmd")
+  )
+  run_git(repo, "add", "analysis/figs/plot.png", "analysis/figs/old.png", "analysis/chapter.qmd")
+  run_git(repo, "commit", "-q", "-m", "Add figures", date = "2026-04-07T10:00:00")
+
+  # Update plot.png on disk and switch old.png -> new.png in chapter.qmd
+  writeBin(png_v2, file.path(repo, "analysis", "figs", "plot.png"))
+  writeBin(png_v2, file.path(repo, "analysis", "figs", "new.png"))
+  writeLines(
+    c("# Results", "", "![Updated plot](figs/plot.png)", "![New](figs/new.png)",
+      "![Escape](../../../outside.png)"),
+    file.path(repo, "analysis", "chapter.qmd")
+  )
+
+  w <- diff_refs(file.path(repo, "analysis", "chapter.qmd"))
+  previews <- w$x$assets$previews
+  expect_true(is.list(previews))
+  expect_true("figs/plot.png" %in% names(previews))
+  expect_true("figs/new.png" %in% names(previews))
+  expect_true("figs/old.png" %in% names(previews))
+  expect_false("../../../outside.png" %in% names(previews))
+
+  expect_match(previews[["figs/plot.png"]]$base, "^data:image/png;base64,")
+  expect_match(previews[["figs/plot.png"]]$compare, "^data:image/png;base64,")
+  expect_false(identical(previews[["figs/plot.png"]]$base, previews[["figs/plot.png"]]$compare))
+  expect_equal(previews[["figs/plot.png"]]$baseBytes, length(png_v1))
+  expect_equal(previews[["figs/plot.png"]]$compareBytes, length(png_v2))
+
+  expect_null(previews[["figs/new.png"]]$base)
+  expect_match(previews[["figs/new.png"]]$compare, "^data:image/png;base64,")
+  expect_match(previews[["figs/old.png"]]$base, "^data:image/png;base64,")
+
+  # Size cap skips oversized images, and max_images caps total previews
+  for (k in seq_len(8L)) {
+    writeBin(png_v1, file.path(repo, "analysis", "figs", paste0("img", k, ".png")))
+  }
+  writeBin(raw(2000L), file.path(repo, "analysis", "figs", "too_big.png"))
+  many_doc <- paste(
+    c("![](figs/too_big.png)", paste0("![](figs/img", seq_len(8L), ".png)")),
+    collapse = "\n"
+  )
+  capped <- doc_assets_for_file(
+    "analysis/chapter.qmd", repo, many_doc,
+    base_ref = "HEAD", compare_ref = "WORKTREE",
+    max_bytes = 1000L, max_images = 6L
+  )
+  expect_false("figs/too_big.png" %in% names(capped$previews))
+  expect_equal(length(capped$previews), 6L)
+})

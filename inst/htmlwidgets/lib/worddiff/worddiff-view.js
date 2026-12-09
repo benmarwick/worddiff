@@ -111,6 +111,10 @@
       state.outlineOn = prefs.outline !== false;
       state.imgView = prefs.imgView || 'side';
       state.imgSplit = 50;
+      state.figModalRi = null;
+      state.figModalView = prefs.imgView || 'side';
+      state.figModalSplit = 50;
+      state.riskFilter = 'all';
       state.theme = o.theme && o.theme !== 'auto' ? o.theme : (prefs.theme || 'auto');
       state.cb = prefs.cb !== undefined ? prefs.cb : !!o.colourBlind;
       state.cur = -1;
@@ -232,7 +236,8 @@
 
     function canUndoDisk() {
       return !!(hooks.shiny && state.mode === 'two' && payload && payload.panes && payload.panes[1] &&
-        payload.panes[1].ref === 'WORKTREE' && state.res && !state.res.absent[0]);
+        payload.panes[1].ref === 'WORKTREE' && payload.panes[1].editable !== false &&
+        state.res && !state.res.absent[0]);
     }
 
     function compute() {
@@ -510,9 +515,11 @@
       if (R && R.byBlock && R.byBlock[bi]) {
         R.byBlock[bi].forEach(function (it) {
           var icon = it.severity === 'high' ? '!' : '\u26a0';
-          var actName = (it.math && Quarto && Quarto.renderMathHtml) ? 'math-preview' : 'rpanel-open';
+          var actName = (it.math && Quarto && Quarto.renderMathHtml) ? 'math-preview'
+            : it.figure ? 'figure-preview' : 'rpanel-open';
+          var tip = it.figure ? (it.detail + ' \u00b7 Click to compare image') : it.detail;
           parts.push('<button type="button" class="wd-rchip is-' + it.severity + '" data-act="' + actName + '" data-ri="' + it.id +
-            '" title="' + esc(it.detail) + '"><span class="wd-ricon" aria-hidden="true">' + icon + '</span>' + esc(it.title) + '</button>');
+            '" title="' + esc(tip) + '"><span class="wd-ricon" aria-hidden="true">' + icon + '</span>' + esc(it.title) + '</button>');
         });
       }
       if (!parts.length) return '';
@@ -849,11 +856,10 @@
       return '<div class="wd-outline" role="navigation" aria-label="Document sections"><span class="wd-hist-label">Sections</span><div class="wd-sec-list">' + pills + '</div></div>';
     }
 
-    function imageDiffHtml() {
-      var p0 = payload.panes[0], p1 = payload.panes[1];
+    function renderImageCompareHtml(p0, p1, viewMode, splitPct) {
       var both = !!(p0.image && p1.image);
-      if (both && state.imgView === 'swipe') {
-        var pct = state.imgSplit;
+      if (both && viewMode === 'swipe') {
+        var pct = splitPct;
         return '<div class="wd-img-wrap wd-img-swipe-wrap">' +
           '<div class="wd-img-stage">' +
             '<img class="wd-img-base" src="' + esc(p0.image) + '" alt="' + esc(p0.label || 'Before') + '">' +
@@ -878,11 +884,17 @@
       return '<div class="wd-img-wrap wd-img-side">' + card(p0, 'Before') + card(p1, 'After') + '</div>';
     }
 
+    function imageDiffHtml() {
+      return renderImageCompareHtml(payload.panes[0], payload.panes[1], state.imgView, state.imgSplit);
+    }
+
     function showMathModal(ri) {
       var panel = root.querySelector('.wd-rpanel'); if (!panel) return;
       var card = panel.querySelector('.wd-rcard'), R = state.risk;
       var it = R && R.items[ri];
       if (!it || !it.math || !Quarto || !Quarto.renderMathHtml) { showRiskPanel(); return; }
+      state.figModalRi = null;
+      card.classList.remove('wd-rcard-wide');
       var oldHtml = it.math.old ? Quarto.renderMathHtml(it.math.old) : '<span class="wd-mmuted">(none)</span>';
       var newHtml = it.math.new ? Quarto.renderMathHtml(it.math.new) : '<span class="wd-mmuted">(removed)</span>';
       card.innerHTML = '<div class="wd-help-title" role="heading" aria-level="3">' + esc(it.title) + '</div>' +
@@ -901,6 +913,53 @@
       panel.hidden = false;
     }
 
+    function showFigureModal(ri) {
+      var panel = root.querySelector('.wd-rpanel'); if (!panel) return;
+      var card = panel.querySelector('.wd-rcard'), R = state.risk;
+      var it = R && R.items[ri];
+      if (!it || !it.figure) { showRiskPanel(); return; }
+      var fig = it.figure;
+      var basePane = state.mode === 'three' ? payload.panes[1] : payload.panes[0];
+      var cmpPane = state.mode === 'three' ? payload.panes[0] : payload.panes[1];
+      var p0 = {
+        label: (basePane && basePane.label) || 'Before',
+        sublabel: fig.oldPath || '',
+        image: fig.oldSrc || null,
+        bytes: fig.oldBytes || null
+      };
+      var p1 = {
+        label: (cmpPane && cmpPane.label) || 'After',
+        sublabel: fig.newPath || '',
+        image: fig.newSrc || null,
+        bytes: fig.newBytes || null
+      };
+      var both = !!(p0.image && p1.image);
+      var viewMode = both && state.figModalView === 'swipe' ? 'swipe' : 'side';
+      var pathDesc = (fig.oldPath && fig.newPath && fig.oldPath !== fig.newPath)
+        ? (fig.oldPath + ' \u2192 ' + fig.newPath)
+        : (fig.newPath || fig.oldPath || '');
+      var modeSeg = both
+        ? '<div class="wd-seg wd-rfilter" role="group" aria-label="Figure comparison layout">' +
+            btn('fig-modal-side', 'Side by side', viewMode !== 'swipe', 'Show both images side by side') +
+            btn('fig-modal-swipe', 'Swipe', viewMode === 'swipe', 'Drag slider to compare images') +
+          '</div>'
+        : '';
+      state.figModalRi = ri;
+      state.riskPanelOpen = true;
+      card.classList.add('wd-rcard-wide');
+      card.innerHTML = '<div class="wd-rhead">' +
+          '<div class="wd-help-title" role="heading" aria-level="3">' + esc(it.title) + '</div>' +
+          modeSeg +
+        '</div>' +
+        '<p class="wd-mnote">Line ' + it.line + (pathDesc ? ' \u00b7 ' + esc(pathDesc) : '') + '</p>' +
+        '<div class="wd-fig-modal-body">' + renderImageCompareHtml(p0, p1, viewMode, state.figModalSplit) + '</div>' +
+        '<div class="wd-math-foot">' +
+          '<button type="button" class="wd-btn" data-act="risks">All risk flags</button>' +
+          '<button type="button" class="wd-btn" data-act="rpanel-close">Close</button>' +
+        '</div>';
+      panel.hidden = false;
+    }
+
     function cosmeticBtn() {
       var n = cosmeticCount();
       if (!n) return '';
@@ -915,29 +974,56 @@
       return ' \u00b7 <span class="wd-risk-stat' + (R.highCount ? ' is-high' : '') + '">' + n + ' risk flag' + (n === 1 ? '' : 's') + '</span>';
     }
 
+    function filteredRisks() {
+      var R = state.risk;
+      if (!R || !R.items || !R.items.length) return [];
+      if (state.riskFilter === 'high') {
+        return R.items.filter(function (it) { return it.severity === 'high'; });
+      }
+      return R.items;
+    }
+
     function showRiskPanel() {
       var panel = root.querySelector('.wd-rpanel'); if (!panel) return;
       var card = panel.querySelector('.wd-rcard'), R = state.risk;
       if (!R || !R.items.length) { panel.hidden = true; return; }
+      state.figModalRi = null;
+      card.classList.remove('wd-rcard-wide');
       var kindLabel = {
         citation: 'Citation', xref: 'Cross-reference', chunk: 'Code chunk',
         inline: 'Inline code', yaml: 'YAML header', math: 'Equation',
         table: 'Table', figure: 'Figure', footnote: 'Footnote',
         callout: 'Callout', shortcode: 'Shortcode'
       };
-      var list = '<ol class="wd-mlist">' + R.items.map(function (it) {
-        var icon = it.severity === 'high' ? '!' : '\u26a0';
-        return '<li><button type="button" data-act="rgo" data-ri="' + it.id + '">' +
-          '<span class="wd-rpill is-' + it.severity + '" aria-hidden="true">' + icon + '</span>' +
-          '<span class="wd-mgo-body"><span class="wd-mgo-v">' + esc(it.title) + '</span>' +
-          '<span class="wd-mgo-s">' + esc((kindLabel[it.kind] || it.kind) + ' \u00b7 ' + it.detail) + '</span></span>' +
-          '<span class="wd-mgo-l">line ' + it.line + '</span></button></li>';
-      }).join('') + '</ol>';
+      var isHighOnly = state.riskFilter === 'high';
+      var shown = filteredRisks();
+      var filterHtml = '<div class="wd-seg wd-rfilter" role="group" aria-label="Filter risk flags">' +
+        btn('rfilter-all', 'All (' + R.items.length + ')', !isHighOnly, 'Show all risk flags') +
+        btn('rfilter-high', 'High (' + R.highCount + ')', isHighOnly, 'Show high-severity risk flags only') +
+        '</div>';
+      var list = shown.length
+        ? '<ol class="wd-mlist">' + shown.map(function (it) {
+            var icon = it.severity === 'high' ? '!' : '\u26a0';
+            var figBtn = it.figure
+              ? '<button type="button" class="wd-btn wd-rinline-btn" data-act="figure-preview" data-ri="' + it.id +
+                  '" title="Compare before and after image">Compare image</button>'
+              : '';
+            return '<li><div class="wd-rrow"><button type="button" class="wd-rgo-btn" data-act="rgo" data-ri="' + it.id + '">' +
+              '<span class="wd-rpill is-' + it.severity + '" aria-hidden="true">' + icon + '</span>' +
+              '<span class="wd-mgo-body"><span class="wd-mgo-v">' + esc(it.title) + '</span>' +
+              '<span class="wd-mgo-s">' + esc((kindLabel[it.kind] || it.kind) + ' \u00b7 ' + it.detail) + '</span></span>' +
+              '<span class="wd-mgo-l">line ' + it.line + '</span></button>' + figBtn + '</div></li>';
+          }).join('') + '</ol>'
+        : '<p class="wd-mnote wd-rempty">No high-severity risk flags in this diff.</p>';
       var bibNote = R.bibFiles.length
         ? '<p class="wd-mnote">Citations checked against: ' + esc(R.bibFiles.join(', ')) + '.</p>'
         : '<p class="wd-mnote">No .bib file found for this document; citation keys were not checked against a bibliography.</p>';
-      card.innerHTML = '<div class="wd-help-title" role="heading" aria-level="3">Risk flags</div>' +
-        '<p class="wd-mnote">Citations, cross-references and executable code chunks touched by these edits. Press <b>r</b> / <b>R</b> to step through them.</p>' +
+      var intro = isHighOnly
+        ? 'Showing high-severity risk flags only. Press <b>r</b> / <b>R</b> to step through them.'
+        : 'Citations, cross-references, code chunks, equations, tables and figures touched by these edits. Press <b>r</b> / <b>R</b> to step through them.';
+      card.innerHTML = '<div class="wd-rhead"><div class="wd-help-title" role="heading" aria-level="3">Risk flags</div>' +
+        filterHtml + '</div>' +
+        '<p class="wd-mnote">' + intro + '</p>' +
         list + bibNote +
         '<button type="button" class="wd-btn" data-act="rpanel-close">Close</button>';
       panel.hidden = false;
@@ -946,11 +1032,17 @@
     function gotoRisk(dir) {
       var R = state.risk;
       if (!R || !R.items.length) { toast('No risk flags here'); return; }
-      var n = R.items.length;
-      state.rcur = state.rcur < 0 ? (dir > 0 ? 0 : n - 1) : ((state.rcur + dir) % n + n) % n;
-      var it = R.items[state.rcur];
+      var list = filteredRisks();
+      if (!list.length) { toast('No high-severity risk flags here'); return; }
+      var pos = -1;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id === state.rcur) { pos = i; break; }
+      }
+      var nextIdx = pos < 0 ? (dir > 0 ? 0 : list.length - 1) : ((pos + dir) % list.length + list.length) % list.length;
+      var it = list[nextIdx];
+      state.rcur = it.id;
       goto(it.block);
-      toast((state.rcur + 1) + ' of ' + n + ': ' + it.title);
+      toast((nextIdx + 1) + ' of ' + list.length + (state.riskFilter === 'high' ? ' high' : '') + ': ' + it.title);
     }
 
     function meaningStatus() {
@@ -1238,6 +1330,7 @@
         (state.outline && state.outline.hasOutline ? '<dt>o</dt><dd>Show or hide section outline</dd>' : '') +
         '<dt>c</dt><dd>Colour-blind palette</dd><dt>d</dt><dd>Theme</dd>' +
         (payload.history ? '<dt>[ and ]</dt><dd>Move Base back / forward one commit</dd><dt>{ and }</dt><dd>Move Compare back / forward</dd>' : '') +
+        (hooks.shiny ? '<dt>Alt+Down / Alt+Up</dt><dd>Next / previous changed file</dd>' : '') +
         '<dt>Double-click</dt><dd>Open the line in the editor (working tree)</dd><dt>Esc</dt><dd>Close this help, or the viewer</dd></dl>' +
         '<button type="button" class="wd-btn" data-act="help-close">Close</button></div></div>' +
         '<div class="wd-help wd-mpanel" hidden role="dialog" aria-label="Meaning checks"><div class="wd-help-card wd-mcard"></div></div>' +
@@ -1254,7 +1347,13 @@
       updatePos();
       if (state.helpOpen) root.querySelector('.wd-help').hidden = false;
       if (state.panelOpen) showPanel();
-      if (state.riskPanelOpen) showRiskPanel();
+      if (state.riskPanelOpen) {
+        if (state.figModalRi !== null && state.risk && state.risk.items[state.figModalRi] && state.risk.items[state.figModalRi].figure) {
+          showFigureModal(state.figModalRi);
+        } else {
+          showRiskPanel();
+        }
+      }
     }
 
     /* Without wrapping, every row must share fixed column widths. */
@@ -1395,8 +1494,8 @@
         case 'mprev': gotoMeaning(-1); return;
         case 'rnext': gotoRisk(1); return;
         case 'rprev': gotoRisk(-1); return;
-        case 'risks': closePop(); state.riskPanelOpen = true; showRiskPanel(); var rcl = root.querySelector('.wd-rpanel [data-act="rpanel-close"]'); if (rcl) rcl.focus(); return;
-        case 'rpanel-close': state.riskPanelOpen = false; root.querySelector('.wd-rpanel').hidden = true; root.focus(); return;
+        case 'risks': closePop(); state.figModalRi = null; state.riskPanelOpen = true; showRiskPanel(); var rcl = root.querySelector('.wd-rpanel [data-act="rpanel-close"]'); if (rcl) rcl.focus(); return;
+        case 'rpanel-close': state.figModalRi = null; state.riskPanelOpen = false; root.querySelector('.wd-rpanel').hidden = true; root.focus(); return;
         case 'meaning': closePop(); state.panelOpen = true; showPanel(); var cl = root.querySelector('.wd-mpanel [data-act="mpanel-close"]'); if (cl) cl.focus(); return;
         case 'mpanel-close': state.panelOpen = false; root.querySelector('.wd-mpanel').hidden = true; root.focus(); return;
         case 'meaning-toggle': state.meanOn = !state.meanOn; prefs.meaning = state.meanOn; closePop(); if (state.meanOn) requestModel(); break;
@@ -1473,17 +1572,37 @@
           return;
         }
         if (a === 'rgo') {
+          state.figModalRi = null;
           state.riskPanelOpen = false; root.querySelector('.wd-rpanel').hidden = true;
           var ri = +t.getAttribute('data-ri');
           if (state.risk && state.risk.items[ri]) { state.rcur = ri; goto(state.risk.items[ri].block); }
           return;
         }
         if (a === 'rpanel-open') {
+          state.figModalRi = null;
           state.riskPanelOpen = true; showRiskPanel();
+          return;
+        }
+        if (a === 'rfilter-all' || a === 'rfilter-high') {
+          state.riskFilter = a === 'rfilter-high' ? 'high' : 'all';
+          showRiskPanel();
+          var fb = root.querySelector('.wd-rpanel [data-act="' + a + '"]');
+          if (fb) fb.focus();
           return;
         }
         if (a === 'math-preview') {
           showMathModal(+t.getAttribute('data-ri'));
+          return;
+        }
+        if (a === 'figure-preview') {
+          showFigureModal(+t.getAttribute('data-ri'));
+          return;
+        }
+        if (a === 'fig-modal-side' || a === 'fig-modal-swipe') {
+          state.figModalView = a === 'fig-modal-swipe' ? 'swipe' : 'side';
+          if (state.figModalRi !== null) showFigureModal(state.figModalRi);
+          var fmb = root.querySelector('.wd-rpanel [data-act="' + a + '"]');
+          if (fmb) fmb.focus();
           return;
         }
         if (a === 'goto-sec') {
@@ -1503,6 +1622,8 @@
         if (a === 'undo-block') { undoBlock(+t.getAttribute('data-bi')); return; }
         act(a); return;
       }
+      var rpanelEl = root.querySelector('.wd-rpanel');
+      if (rpanelEl && e.target === rpanelEl) { act('rpanel-close'); return; }
       var m = e.target.closest('.wd-rmark');
       if (m) {
         if (m.hasAttribute('data-mi')) { showItem(state.mean.items[+m.getAttribute('data-mi')]); return; }
@@ -1528,9 +1649,11 @@
     root.addEventListener('input', function (e) {
       if (e.target && e.target.classList && e.target.classList.contains('wd-img-range')) {
         var v = Math.max(0, Math.min(100, +e.target.value || 0));
-        state.imgSplit = v;
-        var over = root.querySelector('.wd-img-over');
-        var div = root.querySelector('.wd-img-div');
+        if (e.target.closest('.wd-rpanel')) state.figModalSplit = v;
+        else state.imgSplit = v;
+        var wrap = e.target.closest('.wd-img-swipe-wrap') || root;
+        var over = wrap.querySelector('.wd-img-over');
+        var div = wrap.querySelector('.wd-img-div');
         if (over) over.style.clipPath = 'inset(0 0 0 ' + v + '%)';
         if (div) div.style.left = v + '%';
       }

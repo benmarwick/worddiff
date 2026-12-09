@@ -366,6 +366,21 @@ gadget_js <- function() {
       e.preventDefault();
       e.stopPropagation();
       wdgExitFs();
+      return;
+    }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
+        (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      var tg = e.target, tag = tg && tg.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (tg && tg.isContentEditable)) return;
+      if (document.querySelector('.modal.show') || document.querySelector('.wd-help:not([hidden])')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (window.Shiny) {
+        Shiny.setInputValue('wdg_step_file', {
+          dir: e.key === 'ArrowDown' ? 1 : -1,
+          nonce: Date.now()
+        }, { priority: 'event' });
+      }
     }
   }, true);
   window.addEventListener('resize', function() {
@@ -478,14 +493,24 @@ ref_choices <- function(commits, refs, merge, file, has_editor = FALSE, extra = 
 }
 
 same_text <- function(a, b) {
+  if (is.null(a) || is.null(b)) return(FALSE)
+  if ((length(a) == 1L && is.na(a)) || (length(b) == 1L && is.na(b))) return(FALSE)
   norm <- function(x) sub("\n+$", "", gsub("\r\n?", "\n", x %||% ""))
-  !is.null(a) && !is.null(b) && identical(norm(a), norm(b))
+  identical(norm(a), norm(b))
 }
 
 default_refs <- function(three, commits, repo, file, merge, refs, head_branch, editor) {
   if (!three) {
     if (!nrow(commits)) return(list(base = "INDEX", compare = if (editor) "EDITOR" else "WORKTREE"))
     if (editor) return(list(base = commits$sha[1], compare = "EDITOR"))
+    if (is_image(file) || is_docx(file)) {
+      latest_raw <- git_read_raw(commits$sha[1], commits$path[1], repo)
+      wt_raw <- git_read_raw("WORKTREE", file, repo)
+      if (nrow(commits) >= 2 && !is.null(latest_raw) && !is.null(wt_raw) && identical(latest_raw, wt_raw)) {
+        return(list(base = commits$sha[2], compare = commits$sha[1]))
+      }
+      return(list(base = commits$sha[1], compare = "WORKTREE"))
+    }
     latest <- git_read(commits$sha[1], commits$path[1], repo)
     if (nrow(commits) >= 2 && same_text(latest, git_read("WORKTREE", file, repo))) {
       return(list(base = commits$sha[2], compare = commits$sha[1]))
@@ -646,9 +671,9 @@ gadget_server <- function(repo, theme, start, changed = NULL, open_changed = FAL
       nav_btns <- if (n > 1L) {
         htmltools::tagList(
           shiny::actionButton("changed_prev", "\u2190 Prev", class = "btn-outline-secondary",
-                              title = "Previous changed file"),
+                              title = "Previous changed file (Alt+Up)"),
           shiny::actionButton("changed_next", "Next \u2192", class = "btn-outline-secondary",
-                              title = "Next changed file")
+                              title = "Next changed file (Alt+Down)")
         )
       }
       items <- if (n > 0L) {
@@ -723,6 +748,16 @@ gadget_server <- function(repo, theme, start, changed = NULL, open_changed = FAL
     })
     shiny::observeEvent(input$changed_prev, step_changed_file(-1L))
     shiny::observeEvent(input$changed_next, step_changed_file(1L))
+    shiny::observeEvent(input$wdg_step_file, {
+      d <- input$wdg_step_file$dir
+      if (!is.null(d) && d %in% c(-1, 1)) {
+        if (!nrow(changed_val()$files)) {
+          session$sendCustomMessage("worddiff-toast", list(id = "diff", message = "No changed files"))
+        } else {
+          step_changed_file(as.integer(d))
+        }
+      }
+    })
     shiny::observeEvent(input$vs_checkpoint, {
       if (has_checkpoint && !isTRUE(input$three)) {
         shiny::updateSelectizeInput(session, "base", selected = "CHECKPOINT")
@@ -749,14 +784,18 @@ gadget_server <- function(repo, theme, start, changed = NULL, open_changed = FAL
         p_cmp <- pane(s$compare); p_base <- pane(s$base); p_th <- pane(s$theirs)
         doc_txt <- p_cmp$text %||% p_base$text
         bib <- bib_keys_for_file(s$file, repo, doc_txt)
-        assets <- doc_assets_for_file(s$file, repo, doc_txt)
+        assets <- doc_assets_for_file(s$file, repo, doc_txt,
+                                      base_text = p_base$text,
+                                      base_ref = s$base, compare_ref = s$compare)
         make_payload("three", list(p_cmp, p_base, p_th), s$file, theme = theme,
                      model = meaning_payload(), bib = bib, assets = assets)
       } else {
         p_base <- pane(s$base); p_cmp <- pane(s$compare)
         doc_txt <- p_cmp$text %||% p_base$text
         bib <- bib_keys_for_file(s$file, repo, doc_txt)
-        assets <- doc_assets_for_file(s$file, repo, doc_txt)
+        assets <- doc_assets_for_file(s$file, repo, doc_txt,
+                                      base_text = p_base$text,
+                                      base_ref = s$base, compare_ref = s$compare)
         make_payload("two", list(p_base, p_cmp), s$file, theme = theme,
                      history = history_payload(cm, s$base, s$compare), model = meaning_payload(),
                      bib = bib, assets = assets)

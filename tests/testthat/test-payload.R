@@ -238,3 +238,79 @@ test_that("pane_for_ref encodes image files as base64 data URIs from git and WOR
   svg_pane <- pane_for_ref("WORKTREE", "figs/icon.svg", repo)
   expect_match(svg_pane$image, "^data:image/svg\\+xml;base64,")
 })
+
+test_that("docx files map to markdown and fall back gracefully without pandoc", {
+  expect_equal(detect_lang("manuscript.docx"), "markdown")
+  expect_true(is_supported("manuscript.docx"))
+  expect_equal(is_docx(c("paper.docx", "Paper.DOCX", "paper.qmd")), c(TRUE, TRUE, FALSE))
+
+  # Missing pandoc returns NA with a clear install note
+  no_pandoc <- docx_raw_to_markdown(as.raw(c(0x50, 0x4b, 0x03, 0x04)), pandoc_exe = "")
+  expect_true(is.na(no_pandoc))
+  expect_match(attr(no_pandoc, "note"), "install pandoc", ignore.case = TRUE)
+  expect_null(docx_raw_to_markdown(NULL, pandoc_exe = ""))
+  expect_equal(docx_raw_to_markdown(raw(0), pandoc_exe = ""), "")
+})
+
+test_that("pane_for_ref and diff_refs convert .docx versions via pandoc when available", {
+  skip_if_no_git()
+  pandoc <- find_pandoc_exe()
+  skip_if(!nzchar(pandoc), "pandoc not installed")
+
+  repo <- make_repo()
+  make_docx <- function(md_lines, out_path) {
+    md_tmp <- tempfile("worddiff-test-", fileext = ".md")
+    on.exit(unlink(md_tmp), add = TRUE)
+    writeLines(md_lines, md_tmp)
+    status <- system2(pandoc, c("-f", "markdown", "-t", "docx", shQuote(md_tmp), "-o", shQuote(out_path)))
+    expect_equal(as.integer(status), 0L)
+  }
+
+  docx_path <- file.path(repo, "manuscript.docx")
+  make_docx(c("# Introduction", "", "We sampled 40 sites in 2019."), docx_path)
+  run_git(repo, "add", "manuscript.docx")
+  run_git(repo, "commit", "-q", "-m", "Add Word draft", date = "2026-04-08T10:00:00")
+
+  make_docx(c("# Introduction", "", "We sampled 45 sites in 2020."), docx_path)
+
+  cm <- git_commits("manuscript.docx", repo)
+  cache <- new_cache()
+  p_old <- pane_for_ref(cm$sha[1], "manuscript.docx", repo, cm, cache = cache)
+  p_new <- pane_for_ref("WORKTREE", "manuscript.docx", repo, cm, cache = cache)
+
+  expect_match(p_old$text, "40 sites", fixed = TRUE)
+  expect_match(p_new$text, "45 sites", fixed = TRUE)
+  expect_match(p_old$sublabel, "converted via pandoc", fixed = TRUE)
+  expect_match(p_new$sublabel, "converted via pandoc", fixed = TRUE)
+  expect_false(p_old$editable)
+  expect_false(p_new$editable)
+  expect_length(ls(cache), 1L)
+
+  # Cached lookup returns the same converted markdown
+  p_old_cached <- pane_for_ref(cm$sha[1], "manuscript.docx", repo, cm, cache = cache)
+  expect_equal(p_old_cached$text, p_old$text)
+
+  # diff_refs produces a markdown widget ready to render
+  w <- diff_refs(docx_path)
+  expect_s3_class(w, "worddiff")
+  expect_equal(w$x$lang, "markdown")
+  expect_match(w$x$panes[[1]]$text, "40 sites", fixed = TRUE)
+  expect_match(w$x$panes[[2]]$text, "45 sites", fixed = TRUE)
+
+  # default_refs detects uncommitted binary change on disk (does not compare NA == NA)
+  run_git(repo, "commit", "-q", "-a", "-m", "Second Word draft", date = "2026-04-09T10:00:00")
+  cm2 <- git_commits("manuscript.docx", repo)
+  d_clean <- default_refs(FALSE, cm2, repo, "manuscript.docx", list(active = FALSE), git_refs(repo), "main", editor = FALSE)
+  expect_equal(d_clean$base, cm2$sha[2])
+  expect_equal(d_clean$compare, cm2$sha[1])
+
+  make_docx(c("# Introduction", "", "We sampled 50 sites in 2021."), docx_path)
+  d_dirty <- default_refs(FALSE, cm2, repo, "manuscript.docx", list(active = FALSE), git_refs(repo), "main", editor = FALSE)
+  expect_equal(d_dirty$base, cm2$sha[1])
+  expect_equal(d_dirty$compare, "WORKTREE")
+
+  # Corrupted bytes fall back gracefully with a note
+  bad <- docx_raw_to_markdown(charToRaw("not a valid zip or docx"), pandoc_exe = pandoc)
+  expect_true(is.na(bad))
+  expect_match(attr(bad, "note"), "pandoc", ignore.case = TRUE)
+})

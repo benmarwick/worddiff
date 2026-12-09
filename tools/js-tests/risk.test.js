@@ -451,3 +451,143 @@ test('footnotes, callouts, and Quarto shortcodes are flagged with expected sever
     i.title === 'Shortcode changed: {{< embed >}}'
   ), JSON.stringify(outEmbed.items));
 });
+
+test('figure risk items attach inline preview metadata from assets.previews', () => {
+  const imgA = 'data:image/png;base64,AAAA';
+  const imgB = 'data:image/png;base64,BBBB';
+
+  // 1. Path changed between versions: oldSrc from old path, newSrc from new path
+  const outPath = R.analyse(
+    E.compute({ base: '![Map](figs/map_v1.png)\n', sides: ['![Map](figs/map_v2.png)\n'] }),
+    'quarto',
+    null,
+    {
+      previews: {
+        'figs/map_v1.png': { base: imgA, baseBytes: 100 },
+        'figs/map_v2.png': { compare: imgB, compareBytes: 200 }
+      }
+    }
+  );
+  const f1 = outPath.items.find(i => i.kind === 'figure');
+  assert.ok(f1 && f1.figure, JSON.stringify(outPath.items));
+  assert.strictEqual(f1.figure.oldPath, 'figs/map_v1.png');
+  assert.strictEqual(f1.figure.newPath, 'figs/map_v2.png');
+  assert.strictEqual(f1.figure.oldSrc, imgA);
+  assert.strictEqual(f1.figure.newSrc, imgB);
+  assert.strictEqual(f1.figure.oldBytes, 100);
+  assert.strictEqual(f1.figure.newBytes, 200);
+
+  // 2. Caption edited on same path with ./ normalization
+  const outCap = R.analyse(
+    E.compute({ base: '![Old cap](./figs/plot.png)\n', sides: ['![New cap](./figs/plot.png)\n'] }),
+    'quarto',
+    null,
+    {
+      previews: {
+        'figs/plot.png': { base: imgA, baseBytes: 120, compare: imgB, compareBytes: 150 }
+      }
+    }
+  );
+  const f2 = outCap.items.find(i => i.kind === 'figure');
+  assert.ok(f2 && f2.figure, JSON.stringify(outCap.items));
+  assert.strictEqual(f2.figure.oldSrc, imgA);
+  assert.strictEqual(f2.figure.newSrc, imgB);
+
+  // 3. Attribute edited on same path whose image bytes changed -> Figure image updated
+  const outAttr = R.analyse(
+    E.compute({ base: '![Plot](figs/plot.png){width=50%}\n', sides: ['![Plot](figs/plot.png){width=80%}\n'] }),
+    'quarto',
+    null,
+    {
+      previews: {
+        'figs/plot.png': { base: imgA, baseBytes: 120, compare: imgB, compareBytes: 150 }
+      }
+    }
+  );
+  const f3 = outAttr.items.find(i => i.kind === 'figure' && i.title.includes('Figure image updated'));
+  assert.ok(f3 && f3.figure && f3.figure.oldSrc === imgA && f3.figure.newSrc === imgB, JSON.stringify(outAttr.items));
+
+  // 4. Missing new image still attaches old preview if base figure existed
+  const outMiss = R.analyse(
+    E.compute({ base: '![Map](figs/map_v1.png)\n', sides: ['![Map](figs/gone.png)\n'] }),
+    'quarto',
+    null,
+    {
+      missingImages: ['figs/gone.png'],
+      previews: {
+        'figs/map_v1.png': { base: imgA, baseBytes: 100 }
+      }
+    }
+  );
+  const f4 = outMiss.items.find(i => i.kind === 'figure' && i.severity === 'high');
+  assert.ok(f4 && f4.figure && f4.figure.oldSrc === imgA && f4.figure.newSrc === null, JSON.stringify(outMiss.items));
+});
+
+test('edge-case hardening: YAML block scalars, inline triple backticks, HTML comments, math pipes, currency suffixes, stray $$, multline', () => {
+  // 1. YAML block scalar containing `eval:` is NOT a critical execution key
+  const yamlBase = [
+    '---',
+    'title: Study',
+    'abstract: |',
+    '  eval: old qualitative note',
+    '---',
+    'Body.'
+  ].join('\n');
+  const yamlSide = yamlBase.replace('old qualitative note', 'new qualitative note');
+  const outYaml = R.analyse(E.compute({ base: yamlBase, sides: [yamlSide] }), 'quarto', null);
+  const yItem = outYaml.items.find(i => i.kind === 'yaml');
+  assert.ok(yItem, JSON.stringify(outYaml.items));
+  assert.strictEqual(yItem.severity, 'warn');
+  assert.ok(yItem.title.includes('abstract') && !yItem.title.includes('eval'), yItem.title);
+
+  // 2. Triple-backtick inline code at line start does not swallow rest of doc
+  const tickBase = '```inline``` text with @smith2020.\nSecond line.\n';
+  const tickSide = '```inline``` text with @ghost2026.\nSecond line.\n';
+  const outTick = R.analyse(E.compute({ base: tickBase, sides: [tickSide] }), 'quarto', { keys: ['smith2020'], files: ['refs.bib'] });
+  assert.ok(outTick.items.some(i => i.kind === 'citation' && i.severity === 'high' && i.title.includes('@ghost2026')), JSON.stringify(outTick.items));
+
+  // 3. HTML comments (single-line and multi-line) do not trigger false HIGH risks
+  const commBase = 'Intro.\n<!-- old comment -->\n';
+  const commSide = [
+    'Intro.',
+    '<!-- @ghost2026 ![img](missing.png) -->',
+    '<!--',
+    '  @ghost2027 ![img2](missing2.png)',
+    '-->'
+  ].join('\n');
+  const outComm = R.analyse(
+    E.compute({ base: commBase, sides: [commSide] }),
+    'quarto',
+    { keys: ['smith2020'], files: ['refs.bib'] },
+    { missingImages: ['missing.png', 'missing2.png'] }
+  );
+  assert.strictEqual(outComm.items.length, 0, JSON.stringify(outComm.items));
+
+  // 4. Pipes inside multiline display math do not trigger table risk
+  const mathPipeBase = '$$\n|x + y| = |z|\n$$\n';
+  const mathPipeSide = '$$\n|x - y| = |z|\n$$\n';
+  const outMathPipe = R.analyse(E.compute({ base: mathPipeBase, sides: [mathPipeSide] }), 'quarto', null);
+  assert.ok(outMathPipe.items.some(i => i.kind === 'math' && i.severity === 'high'), JSON.stringify(outMathPipe.items));
+  assert.ok(!outMathPipe.items.some(i => i.kind === 'table'), JSON.stringify(outMathPipe.items));
+
+  // 5. Currency suffixes ($50M to $75M, $10K) do not trigger math risk
+  const outCurrSuffix = R.analyse(E.compute({
+    base: 'Funding grew from $50M to $75M (and $10K grants).\n',
+    sides: ['Funding grew from $60M to $90M (and $12K grants).\n']
+  }), 'quarto', null);
+  assert.ok(!outCurrSuffix.items.some(i => i.kind === 'math'), JSON.stringify(outCurrSuffix.items));
+
+  // 6. Stray unclosed $$ before inline $a + b$ does not suppress math detection
+  const outStray = R.analyse(E.compute({
+    base: 'Note $$ and inline $a + b$.\n',
+    sides: ['Note $$ and inline $a - b$.\n']
+  }), 'quarto', null);
+  assert.ok(outStray.items.some(i => i.kind === 'math' && i.severity === 'high'), JSON.stringify(outStray.items));
+
+  // 7. \begin{multline} environment is detected
+  const outMult = R.analyse(E.compute({
+    base: '\\begin{multline}\nx = a + b\n\\end{multline}\n',
+    sides: ['\\begin{multline}\nx = a - b\n\\end{multline}\n']
+  }), 'latex', null);
+  assert.ok(outMult.items.some(i => i.kind === 'math' && i.severity === 'high'), JSON.stringify(outMult.items));
+});
