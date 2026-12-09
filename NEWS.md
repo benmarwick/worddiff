@@ -1,5 +1,22 @@
 # worddiff 0.1.0
 
+* **Usability polish & large-document hardening**:
+  * **Inline figure visual diff modal**: clicking a figure risk chip (or
+    *Compare image* in the Risks panel) inside a `.qmd`/`.Rmd`/`.md` diff opens
+    the interactive Side-by-side / Swipe image comparator directly without
+    leaving the manuscript.
+  * **Risks panel severity filter**: toggle between *All* and *High only* in
+    the Risks panel header (updating `r`/`R` stepping to match).
+  * **Changed-file keyboard navigation**: step through changed files in
+    `word_diff()` with `Alt+Down` and `Alt+Up`.
+  * **Optional `.docx` diffing**: when `pandoc` is installed, `.docx` Word
+    manuscripts are converted in `tempdir()` and diffed word-by-word side by
+    side (falling back cleanly if `pandoc` is absent).
+  * **Large-manuscript performance & edge-case hardening**: 2,000-line Quarto
+    manuscripts diff and analyse in ~20 ms (up to 15x faster on large moved
+    blocks and 6x faster on huge hunks), with fixes for Quarto `$$ {#eq-id}`
+    blocks, YAML block scalars, nested fenced divs, HTML comments, currency
+    suffixes, and deeply nested math.
 * **Quarto & academic document diff suite**:
   * **Prose-only word count & net delta** in the status bar (e.g.,
     `Prose: 45 → 50 (+5)`), excluding YAML front matter, fenced code chunks,

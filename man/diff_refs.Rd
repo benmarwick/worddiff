@@ -60,9 +60,18 @@ disk), \code{"INDEX"} (staged), \code{"CHECKPOINT"} (the snapshot taken by
 \code{\link[=checkpoint]{checkpoint()}}), or \code{":1"}, \code{":2"}, \code{":3"} (merge stages).
 }
 \examples{
-\dontrun{
-diff_refs("analysis/paper.qmd")                  # last commit vs disk
-diff_refs("R/fit.R", base = "HEAD~3", compare = "HEAD")
-diff_refs("paper.qmd", compare = "main", theirs = "coauthor")  # three-way
+if (nzchar(Sys.which("git"))) {
+  dir <- tempfile("worddiff-diff-refs-")
+  dir.create(dir)
+  system2("git", c("-C", shQuote(dir), "init", "-q"))
+  f <- file.path(dir, "paper.qmd")
+  writeLines("We sampled 40 sites.", f)
+  system2("git", c("-C", shQuote(dir), "add", "paper.qmd"))
+  system2("git", c("-C", shQuote(dir), "-c", "user.name=Example",
+                   "-c", "user.email=example@localhost",
+                   "commit", "-q", "-m", "Initial"))
+  writeLines("We sampled 42 sites.", f)
+  diff_refs(f)
+  unlink(dir, recursive = TRUE)
 }
 }

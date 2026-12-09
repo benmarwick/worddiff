@@ -24,7 +24,7 @@ Local `devtools::check(args = c("--as-cran", "--no-manual"))` on Windows 10
   optional ONNX model into `tools::R_user_dir("worddiff", "cache")` only
   when explicitly requested by the user; nothing is downloaded or written
   outside `tempdir()` during package load, examples, tests, or vignettes.
-* Source tarball size is ~0.7 MB (well under the 5 MB limit).
+* Source tarball size is under 1 MB (well under the 5 MB limit).
 
 ## Downstream dependencies
 

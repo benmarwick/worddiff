@@ -25,4 +25,5 @@ not travel with the file.
 \examples{
 out <- tempfile(fileext = ".html")
 diff_save(diff_texts("a b c", "a B c"), out)
+unlink(out)
 }

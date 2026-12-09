@@ -50,9 +50,9 @@
 #'   They are downloaded to your computer, not distributed with worddiff.
 #' @examples
 #' meaning_model_status()$ready
-#' \dontrun{
-#' meaning_model_download()
-#' word_diff("paper.qmd")
+#' if (interactive()) {
+#'   meaning_model_download()
+#'   word_diff("paper.qmd")
 #' }
 #' @name meaning-model
 NULL
