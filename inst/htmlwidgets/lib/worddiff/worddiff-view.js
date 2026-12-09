@@ -7,7 +7,7 @@
  */
 (function (root) {
   'use strict';
-  var Engine = root.WorddiffEngine, HL = root.WorddiffHighlight, Meaning = root.WorddiffMeaning, Risk = root.WorddiffRisk;
+  var Engine = root.WorddiffEngine, HL = root.WorddiffHighlight, Meaning = root.WorddiffMeaning, Risk = root.WorddiffRisk, Quarto = root.WorddiffQuarto;
 
   var PREF_KEY = 'worddiff:prefs:v1';
   function loadPrefs() { try { return JSON.parse(root.localStorage.getItem(PREF_KEY)) || {}; } catch (e) { return {}; } }
@@ -108,6 +108,9 @@
       state.wrap = o.wrap !== undefined && o.wrap !== null ? !!o.wrap : (wrapPref !== undefined ? wrapPref : prose());
       state.ignoreWs = !!o.ignoreWhitespace;
       state.hideCosmetic = prefs.hideCosmetic === true;
+      state.outlineOn = prefs.outline !== false;
+      state.imgView = prefs.imgView || 'side';
+      state.imgSplit = 50;
       state.theme = o.theme && o.theme !== 'auto' ? o.theme : (prefs.theme || 'auto');
       state.cb = prefs.cb !== undefined ? prefs.cb : !!o.colourBlind;
       state.cur = -1;
@@ -209,6 +212,24 @@
       return state.res.blocks.filter(function (b) { return b.move && b.move.role === 'to'; }).length;
     }
 
+    function isImageDiff() {
+      return !!(state.mode === 'two' && payload && payload.panes && payload.panes.length >= 2 &&
+        (payload.panes[0].image || payload.panes[1].image));
+    }
+
+    function fmtBytes(b) {
+      if (!b || isNaN(b)) return '';
+      if (b < 1024) return b + ' B';
+      if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
+      return (b / 1048576).toFixed(2) + ' MB';
+    }
+
+    function fmtDelta(d) {
+      if (d > 0) return '<span class="wd-plus">+' + fmtInt(d) + '</span>';
+      if (d < 0) return '<span class="wd-minus">\u2212' + fmtInt(-d) + '</span>';
+      return '\u00b10';
+    }
+
     function canUndoDisk() {
       return !!(hooks.shiny && state.mode === 'two' && payload && payload.panes && payload.panes[1] &&
         payload.panes[1].ref === 'WORKTREE' && state.res && !state.res.absent[0]);
@@ -226,7 +247,11 @@
       state.order = state.mode === 'three' ? [1, 0, 2] : [0, 1];
       // display order -> payload pane index
       state.paneOf = state.mode === 'three' ? [0, 1, 2] : [0, 1];
-      state.risk = Risk ? Risk.analyse(state.res, state.lang, payload.bib) : null;
+      state.risk = Risk ? Risk.analyse(state.res, state.lang, payload.bib, payload.assets) : null;
+      state.outline = Quarto && state.mode === 'two' ? Quarto.extractSections(state.res, state.lang, state.risk) : null;
+      state.proseWords = Quarto && state.mode === 'two'
+        ? [Quarto.proseWordCount(state.res.lines[0], state.lang), Quarto.proseWordCount(state.res.lines[1], state.lang)]
+        : null;
       analyseMeaning();
     }
 
@@ -234,6 +259,7 @@
       if (prose()) prefs.wrapProse = state.wrap; else prefs.wrapCode = state.wrap;
       if (state.mode === 'two') prefs.view = state.view;
       prefs.theme = state.theme; prefs.cb = state.cb; prefs.hideCosmetic = state.hideCosmetic;
+      prefs.outline = state.outlineOn; prefs.imgView = state.imgView;
       savePrefs(prefs);
     }
 
@@ -256,6 +282,17 @@
 
     function toolbarHtml() {
       var h = '<div class="wd-toolbar" role="toolbar" aria-label="Diff view options">';
+      if (isImageDiff()) {
+        var bothImg = !!(payload.panes[0].image && payload.panes[1].image);
+        h += '<div class="wd-seg" role="group" aria-label="Image layout">' +
+          btn('img-side', 'Side by side', state.imgView !== 'swipe' || !bothImg, 'Show both images side by side') +
+          (bothImg ? btn('img-swipe', 'Swipe', state.imgView === 'swipe', 'Drag slider to compare images') : '') + '</div>';
+        h += '<div class="wd-tools">' +
+          btn('swap', 'Swap', null, 'Swap the two sides (s)') +
+          btn('theme', state.theme === 'auto' ? 'Auto' : state.theme === 'dark' ? 'Dark' : 'Light', null, 'Theme: auto, light or dark (d)') +
+          '</div></div>';
+        return h;
+      }
       if (state.mode === 'two') {
         h += '<div class="wd-seg" role="group" aria-label="Layout">' +
           btn('view-split', 'Split', state.view === 'split', 'Side by side (u)') +
@@ -269,6 +306,7 @@
         (state.mode === 'two' ? btn('swap', 'Swap', null, 'Swap the two sides (s)') : '') +
         meaningBtn() +
         riskBtn() +
+        outlineBtn() +
         cosmeticBtn() +
         btn('wrap', 'Wrap', state.wrap, 'Wrap long lines (w)') +
         btn('ws', 'Ignore spaces', state.ignoreWs, 'Ignore whitespace changes (i)') +
@@ -472,7 +510,8 @@
       if (R && R.byBlock && R.byBlock[bi]) {
         R.byBlock[bi].forEach(function (it) {
           var icon = it.severity === 'high' ? '!' : '\u26a0';
-          parts.push('<button type="button" class="wd-rchip is-' + it.severity + '" data-act="rpanel-open" data-ri="' + it.id +
+          var actName = (it.math && Quarto && Quarto.renderMathHtml) ? 'math-preview' : 'rpanel-open';
+          parts.push('<button type="button" class="wd-rchip is-' + it.severity + '" data-act="' + actName + '" data-ri="' + it.id +
             '" title="' + esc(it.detail) + '"><span class="wd-ricon" aria-hidden="true">' + icon + '</span>' + esc(it.title) + '</button>');
         });
       }
@@ -580,20 +619,40 @@
     /* ---------------- status ---------------- */
 
     function statusHtml() {
+      if (isImageDiff()) {
+        var p0 = payload.panes[0], p1 = payload.panes[1];
+        var s0 = p0.image ? (fmtBytes(p0.bytes) || 'present') : 'absent';
+        var s1 = p1.image ? (fmtBytes(p1.bytes) || 'present') : 'absent';
+        return '<b>Image diff</b> \u00b7 ' + esc(p0.label || 'Base') + ': ' + s0 + ' \u2192 ' + esc(p1.label || 'Compare') + ': ' + s1;
+      }
       var res = state.res, s, h;
-      if (!res.blocks.length) return '<span class="wd-same">No differences between these versions</span>';
+      if (!res.blocks.length) {
+        var same = '<span class="wd-same">No differences between these versions</span>';
+        if (state.proseWords && state.proseWords[1] !== null) {
+          same += ' \u00b7 Prose: ' + fmtInt(state.proseWords[1]) + ' words';
+        }
+        return same;
+      }
       if (state.mode === 'two') {
         s = res.stats[0];
         var nk = keptCount(), nc = cosmeticCount(), nm = moveCount(), visN = visibleBlocks().length;
         var chLabel = state.hideCosmetic && nc
           ? '<b>' + visN + '</b> change' + (visN === 1 ? '' : 's') + ' (' + nc + ' cosmetic hidden)'
           : '<b>' + res.blocks.length + '</b> change' + (res.blocks.length === 1 ? '' : 's');
+        var wSummary;
+        if (state.proseWords && state.proseWords[0] !== null && state.proseWords[1] !== null) {
+          var pd = state.proseWords[1] - state.proseWords[0];
+          wSummary = 'Prose: ' + fmtInt(state.proseWords[0]) + ' \u2192 ' + fmtInt(state.proseWords[1]) + ' (' + fmtDelta(pd) + ')';
+        } else {
+          var wd = res.words[1] - res.words[0];
+          wSummary = fmtInt(res.words[0]) + ' \u2192 ' + fmtInt(res.words[1]) + ' words (' + fmtDelta(wd) + ')';
+        }
         h = chLabel +
           (nm ? ' \u00b7 <span class="wd-move-stat">' + nm + ' moved</span>' : '') +
           (nk ? ' \u00b7 <span class="wd-kept-stat">' + nk + ' of ' + res.blocks.length + ' kept</span>' : '') +
           ' \u00b7 <span class="wd-plus">' + fmtInt(s.added) + ' words added</span>' +
           ' \u00b7 <span class="wd-minus">' + fmtInt(s.removed) + ' removed</span>' +
-          ' \u00b7 ' + fmtInt(res.words[0]) + ' \u2192 ' + fmtInt(res.words[1]) + ' words';
+          ' \u00b7 ' + wSummary;
       } else {
         var conf = res.blocks.filter(function (b) { return b.conflict; }).length;
         h = 'Mine: <b>' + res.stats[0].blocks + '</b> changes (' + '<span class="wd-plus">+' + fmtInt(res.stats[0].added) + '</span> ' +
@@ -770,6 +829,78 @@
         'Risk flags: citations, cross-references and code-chunk edits (r and R step through them)');
     }
 
+    function outlineBtn() {
+      if (!state.outline || !state.outline.hasOutline) return '';
+      return btn('outline', 'Outline', state.outlineOn, 'Show or hide section outline strip (o)');
+    }
+
+    function outlineHtml() {
+      if (!state.outline || !state.outline.hasOutline || !state.outlineOn || isImageDiff()) return '';
+      var pills = state.outline.sections.map(function (sec, idx) {
+        var n = state.hideCosmetic ? sec.changes : sec.totalChanges;
+        var cls = 'wd-sec' + (n > 0 ? ' has-chg' : '') + (sec.highRisks > 0 ? ' has-high' : '') + (sec.level >= 3 ? ' is-sub' : '');
+        var tip = sec.title + ' (line ' + sec.line + ')' + (n ? ': ' + n + (n === 1 ? ' change' : ' changes') : ': unchanged') +
+          (sec.highRisks ? ', ' + sec.highRisks + ' high risk' : '');
+        return '<button type="button" class="' + cls + '" data-act="goto-sec" data-si="' + idx + '" title="' + esc(tip) + '">' +
+          '<span class="wd-sec-t">' + esc(sec.title) + '</span>' +
+          (n > 0 ? '<span class="wd-sec-n' + (sec.highRisks > 0 ? ' is-high' : '') + '">' + n + '</span>' : '') +
+          '</button>';
+      }).join('');
+      return '<div class="wd-outline" role="navigation" aria-label="Document sections"><span class="wd-hist-label">Sections</span><div class="wd-sec-list">' + pills + '</div></div>';
+    }
+
+    function imageDiffHtml() {
+      var p0 = payload.panes[0], p1 = payload.panes[1];
+      var both = !!(p0.image && p1.image);
+      if (both && state.imgView === 'swipe') {
+        var pct = state.imgSplit;
+        return '<div class="wd-img-wrap wd-img-swipe-wrap">' +
+          '<div class="wd-img-stage">' +
+            '<img class="wd-img-base" src="' + esc(p0.image) + '" alt="' + esc(p0.label || 'Before') + '">' +
+            '<div class="wd-img-over" style="clip-path:inset(0 0 0 ' + pct + '%)">' +
+              '<img class="wd-img-cmp" src="' + esc(p1.image) + '" alt="' + esc(p1.label || 'After') + '">' +
+            '</div>' +
+            '<div class="wd-img-div" style="left:' + pct + '%"></div>' +
+            '<span class="wd-img-tag wd-img-tag-l">' + esc(p0.label || 'Base') + '</span>' +
+            '<span class="wd-img-tag wd-img-tag-r">' + esc(p1.label || 'Compare') + '</span>' +
+          '</div>' +
+          '<label class="wd-img-slider-row"><span>' + esc(p0.label || 'Base') + '</span>' +
+            '<input type="range" class="wd-img-range" min="0" max="100" value="' + pct + '" aria-label="Swipe between old and new image">' +
+          '<span>' + esc(p1.label || 'Compare') + '</span></label>' +
+        '</div>';
+      }
+      function card(p, role) {
+        return '<div class="wd-img-card"><div class="wd-img-head"><span class="wd-hlabel">' + esc(p.label || role) + '</span>' +
+          (p.sublabel ? '<span class="wd-hsub">' + esc(p.sublabel) + '</span>' : '') +
+          (p.bytes ? '<span class="wd-img-meta">' + fmtBytes(p.bytes) + '</span>' : '') + '</div>' +
+          '<div class="wd-img-box">' + (p.image ? '<img src="' + esc(p.image) + '" alt="' + esc(p.label || role) + '">' : '<span class="wd-absent">Image not present</span>') + '</div></div>';
+      }
+      return '<div class="wd-img-wrap wd-img-side">' + card(p0, 'Before') + card(p1, 'After') + '</div>';
+    }
+
+    function showMathModal(ri) {
+      var panel = root.querySelector('.wd-rpanel'); if (!panel) return;
+      var card = panel.querySelector('.wd-rcard'), R = state.risk;
+      var it = R && R.items[ri];
+      if (!it || !it.math || !Quarto || !Quarto.renderMathHtml) { showRiskPanel(); return; }
+      var oldHtml = it.math.old ? Quarto.renderMathHtml(it.math.old) : '<span class="wd-mmuted">(none)</span>';
+      var newHtml = it.math.new ? Quarto.renderMathHtml(it.math.new) : '<span class="wd-mmuted">(removed)</span>';
+      card.innerHTML = '<div class="wd-help-title" role="heading" aria-level="3">' + esc(it.title) + '</div>' +
+        '<p class="wd-mnote">Line ' + it.line + ' \u00b7 Rendered preview of the changed equation.</p>' +
+        '<div class="wd-math-cmp">' +
+          '<div class="wd-math-box is-old"><div class="wd-math-lbl">Before</div><div class="wd-math-eq">' + oldHtml + '</div>' +
+            (it.math.old ? '<code class="wd-math-raw">' + esc(it.math.old) + '</code>' : '') + '</div>' +
+          '<div class="wd-math-box is-new"><div class="wd-math-lbl">After</div><div class="wd-math-eq">' + newHtml + '</div>' +
+            (it.math.new ? '<code class="wd-math-raw">' + esc(it.math.new) + '</code>' : '') + '</div>' +
+        '</div>' +
+        '<div class="wd-math-foot">' +
+          '<button type="button" class="wd-btn" data-act="risks">All risk flags</button>' +
+          '<button type="button" class="wd-btn" data-act="rpanel-close">Close</button>' +
+        '</div>';
+      state.riskPanelOpen = true;
+      panel.hidden = false;
+    }
+
     function cosmeticBtn() {
       var n = cosmeticCount();
       if (!n) return '';
@@ -788,7 +919,12 @@
       var panel = root.querySelector('.wd-rpanel'); if (!panel) return;
       var card = panel.querySelector('.wd-rcard'), R = state.risk;
       if (!R || !R.items.length) { panel.hidden = true; return; }
-      var kindLabel = { citation: 'Citation', xref: 'Cross-reference', chunk: 'Code chunk' };
+      var kindLabel = {
+        citation: 'Citation', xref: 'Cross-reference', chunk: 'Code chunk',
+        inline: 'Inline code', yaml: 'YAML header', math: 'Equation',
+        table: 'Table', figure: 'Figure', footnote: 'Footnote',
+        callout: 'Callout', shortcode: 'Shortcode'
+      };
       var list = '<ol class="wd-mlist">' + R.items.map(function (it) {
         var icon = it.severity === 'high' ? '!' : '\u26a0';
         return '<li><button type="button" data-act="rgo" data-ri="' + it.id + '">' +
@@ -1079,11 +1215,15 @@
         (state.mode === 'three' ? ', three-way' : ''));
       if (payload.options && payload.options.fontFamily) root.style.setProperty('--wd-mono', payload.options.fontFamily + ', ' + 'ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace');
       var gridCls = state.view === 'split' ? 'wd-grid-' + state.order.length : state.view === 'unified' ? 'wd-grid-u' : 'wd-grid-t';
+      var bodyHtml = isImageDiff()
+        ? '<div class="wd-body"><div class="wd-scroll" tabindex="-1">' + imageDiffHtml() + '</div></div>'
+        : '<div class="wd-body"><div class="wd-scroll" tabindex="-1">' + headHtml() +
+          '<div class="wd-rows ' + gridCls + (noFade ? '' : ' wd-fade') + '">' + rows + '</div></div>' +
+          '<div class="wd-ruler" aria-hidden="true">' + rulerHtml() + '</div></div>';
       root.innerHTML = (payload.options && payload.options.toolbar === false ? '' : toolbarHtml()) +
         historyHtml() +
-        '<div class="wd-body"><div class="wd-scroll" tabindex="-1">' + headHtml() +
-        '<div class="wd-rows ' + gridCls + (noFade ? '' : ' wd-fade') + '">' + rows + '</div></div>' +
-        '<div class="wd-ruler" aria-hidden="true">' + rulerHtml() + '</div></div>' +
+        outlineHtml() +
+        bodyHtml +
         '<div class="wd-status">' + statusHtml() + '</div>' +
         '<div class="wd-help" hidden role="dialog" aria-label="Keyboard shortcuts"><div class="wd-help-card">' +
         '<div class="wd-help-title" role="heading" aria-level="3">Keyboard</div><dl>' +
@@ -1095,6 +1235,7 @@
         (state.mode === 'two' ? '<dt>u</dt><dd>Split, unified, track changes</dd><dt>s</dt><dd>Swap sides</dd>' : '') +
         '<dt>w</dt><dd>Wrap long lines</dd><dt>i</dt><dd>Ignore whitespace</dd>' +
         (cosmeticCount() ? '<dt>f</dt><dd>Hide or show cosmetic changes</dd>' : '') +
+        (state.outline && state.outline.hasOutline ? '<dt>o</dt><dd>Show or hide section outline</dd>' : '') +
         '<dt>c</dt><dd>Colour-blind palette</dd><dt>d</dt><dd>Theme</dd>' +
         (payload.history ? '<dt>[ and ]</dt><dd>Move Base back / forward one commit</dd><dt>{ and }</dt><dd>Move Compare back / forward</dd>' : '') +
         '<dt>Double-click</dt><dd>Open the line in the editor (working tree)</dd><dt>Esc</dt><dd>Close this help, or the viewer</dd></dl>' +
@@ -1241,6 +1382,9 @@
         case 'wrap': state.wrap = !state.wrap; break;
         case 'ws': state.ignoreWs = !state.ignoreWs; compute(); state.cur = -1; break;
         case 'cosmetic': state.hideCosmetic = !state.hideCosmetic; if (isHiddenBlock(state.cur)) state.cur = -1; break;
+        case 'outline': state.outlineOn = !state.outlineOn; break;
+        case 'img-side': state.imgView = 'side'; break;
+        case 'img-swipe': state.imgView = 'swipe'; break;
         case 'cb': state.cb = !state.cb; break;
         case 'theme': state.theme = state.theme === 'auto' ? 'light' : state.theme === 'light' ? 'dark' : 'auto'; break;
         case 'next': stepVisible(1); return;
@@ -1338,6 +1482,22 @@
           state.riskPanelOpen = true; showRiskPanel();
           return;
         }
+        if (a === 'math-preview') {
+          showMathModal(+t.getAttribute('data-ri'));
+          return;
+        }
+        if (a === 'goto-sec') {
+          var si = +t.getAttribute('data-si');
+          var sec = state.outline && state.outline.sections[si];
+          if (sec) {
+            if (sec.firstBlock >= 0 && !isHiddenBlock(sec.firstBlock)) goto(sec.firstBlock);
+            else {
+              var allRows = root.querySelectorAll('.wd-row');
+              if (allRows[sec.row]) scrollToEl(allRows[sec.row]);
+            }
+          }
+          return;
+        }
         if (a === 'goto-block') { goto(+t.getAttribute('data-bi')); return; }
         if (a === 'keep-block') { keepBlock(+t.getAttribute('data-bi')); return; }
         if (a === 'undo-block') { undoBlock(+t.getAttribute('data-bi')); return; }
@@ -1362,6 +1522,17 @@
             if (!(prevPop && prevPop.key === mkey && prevPop.focus === it.id)) openPop(mkey, it.id);
           }
         }
+      }
+    });
+
+    root.addEventListener('input', function (e) {
+      if (e.target && e.target.classList && e.target.classList.contains('wd-img-range')) {
+        var v = Math.max(0, Math.min(100, +e.target.value || 0));
+        state.imgSplit = v;
+        var over = root.querySelector('.wd-img-over');
+        var div = root.querySelector('.wd-img-div');
+        if (over) over.style.clipPath = 'inset(0 0 0 ' + v + '%)';
+        if (div) div.style.left = v + '%';
       }
     });
 
@@ -1446,7 +1617,7 @@
       var tg = e.target, tag = tg && tg.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (tg && tg.isContentEditable)) return;
       if (keyOwner(tg) !== root) return;                    // another widget, or none chosen yet
-      var k = e.key, map = { n: 'next', j: 'next', p: 'prev', k: 'prev', u: 'cycle-view', w: 'wrap', i: 'ws', f: 'cosmetic', c: 'cb', d: 'theme', s: 'swap', '?': 'help', m: 'mnext', M: 'mprev', r: 'rnext', R: 'rprev', a: 'keep', x: 'undo', z: 'undo-revert' };
+      var k = e.key, map = { n: 'next', j: 'next', p: 'prev', k: 'prev', u: 'cycle-view', w: 'wrap', i: 'ws', f: 'cosmetic', o: 'outline', c: 'cb', d: 'theme', s: 'swap', '?': 'help', m: 'mnext', M: 'mprev', r: 'rnext', R: 'rprev', a: 'keep', x: 'undo', z: 'undo-revert' };
       if (k === 'Escape') {
         var help = root.querySelector('.wd-help');
         if (help && !help.hidden) { act('help-close'); e.preventDefault(); return; }

@@ -747,15 +747,19 @@ gadget_server <- function(repo, theme, start, changed = NULL, open_changed = FAL
       if (s$three) {
         shiny::req(s$theirs)
         p_cmp <- pane(s$compare); p_base <- pane(s$base); p_th <- pane(s$theirs)
-        bib <- bib_keys_for_file(s$file, repo, p_cmp$text %||% p_base$text)
+        doc_txt <- p_cmp$text %||% p_base$text
+        bib <- bib_keys_for_file(s$file, repo, doc_txt)
+        assets <- doc_assets_for_file(s$file, repo, doc_txt)
         make_payload("three", list(p_cmp, p_base, p_th), s$file, theme = theme,
-                     model = meaning_payload(), bib = bib)
+                     model = meaning_payload(), bib = bib, assets = assets)
       } else {
         p_base <- pane(s$base); p_cmp <- pane(s$compare)
-        bib <- bib_keys_for_file(s$file, repo, p_cmp$text %||% p_base$text)
+        doc_txt <- p_cmp$text %||% p_base$text
+        bib <- bib_keys_for_file(s$file, repo, doc_txt)
+        assets <- doc_assets_for_file(s$file, repo, doc_txt)
         make_payload("two", list(p_base, p_cmp), s$file, theme = theme,
                      history = history_payload(cm, s$base, s$compare), model = meaning_payload(),
-                     bib = bib)
+                     bib = bib, assets = assets)
       }
     })
 

@@ -8,8 +8,9 @@ The viewer is plain JavaScript with no build step, in
 | `worddiff-engine.js` | Line diff (Myers), similarity pairing of changed lines, word diff, two- and three-way alignment, statistics |
 | `worddiff-highlight.js` | Line tokenizers for R, Quarto, R Markdown, Markdown, YAML, BibTeX, LaTeX |
 | `worddiff-meaning.js` | Meaning checks: prose masks, sentence pairing, rules, and the optional model in a Web Worker |
-| `worddiff-risk.js` | Risk flags: citation keys checked against `.bib`, cross-references, and executable code-chunk edits |
-| `worddiff-view.js` | Rendering, toolbar, history strip, keyboard, copy and restore, meaning badges and panel |
+| `worddiff-risk.js` | Risk flags: citations against `.bib`, cross-references, code chunks, inline code, YAML, math, tables, figures, footnotes, callouts, shortcodes |
+| `worddiff-quarto.js` | Prose-only word count, per-section change outline, and zero-dependency LaTeX math preview renderer |
+| `worddiff-view.js` | Rendering, toolbar, history strip, outline strip, math modal, visual image diff, keyboard, copy and restore, meaning badges and panel |
 | `worddiff.css` | Light and dark themes, colour-blind palette |
 
 ## JavaScript tests

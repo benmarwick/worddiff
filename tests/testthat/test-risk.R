@@ -51,3 +51,62 @@ test_that("bib_keys_for_file finds bibliography from YAML, _quarto.yml, or repo 
   html <- paste(readLines(html_out, encoding = "UTF-8", warn = FALSE), collapse = "\n")
   expect_match(html, "WorddiffRisk", fixed = TRUE)
 })
+
+test_that("doc_assets_for_file finds missing images and ignores existing, URLs, YAML and code blocks", {
+  skip_if_no_git()
+  repo <- make_repo()
+  dir.create(file.path(repo, "analysis", "figs"), recursive = TRUE)
+  dir.create(file.path(repo, "shared"), recursive = TRUE)
+  writeBin(as.raw(c(0x89, 0x50, 0x4e, 0x47)), file.path(repo, "analysis", "figs", "ok.png"))
+  writeBin(as.raw(c(0x89, 0x50, 0x4e, 0x47)), file.path(repo, "shared", "root.png"))
+
+  qmd <- paste(
+    "---",
+    "title: \"![yaml-img](yaml-missing.png)\"",
+    "---",
+    "",
+    "![Doc relative ok](figs/ok.png){#fig-ok}",
+    "![Repo relative ok](shared/root.png)",
+    "![Missing local](figs/missing.png \"Caption\")",
+    "![Duplicate missing](figs/missing.png)",
+    "![Missing second](other.jpg)",
+    "![HTTP](http://example.com/a.png)",
+    "![HTTPS](https://example.com/b.png)",
+    "![Data URI](data:image/png;base64,iVBORw0KGgo=)",
+    "![Anchor](#fig-ok)",
+    "Inline code `![inline](inline-missing.png)` is ignored.",
+    "```{r}",
+    "# ![in-code](code-missing.png)",
+    "```",
+    "~~~markdown",
+    "![in-tilde](tilde-missing.png)",
+    "~~~",
+    sep = "\n"
+  )
+
+  res <- doc_assets_for_file("analysis/chapter.qmd", repo, qmd)
+  expect_true(inherits(res$missingImages, "AsIs"))
+  expect_equal(as.character(res$missingImages), c("figs/missing.png", "other.jpg"))
+
+  # Single missing image stays JSON array via I()
+  single <- doc_assets_for_file("analysis/chapter.qmd", repo, "![](only-one.png)")
+  expect_true(inherits(single$missingImages, "AsIs"))
+  expect_equal(
+    as.character(jsonlite::toJSON(single, auto_unbox = TRUE)),
+    '{"missingImages":["only-one.png"]}'
+  )
+
+  # Returns NULL when all images exist
+  all_ok <- doc_assets_for_file("analysis/chapter.qmd", repo, "![](figs/ok.png)\n![](shared/root.png)")
+  expect_null(all_ok)
+
+  # Non-Quarto/Markdown files return NULL
+  expect_null(doc_assets_for_file("fit.R", repo, "# ![](missing.png)"))
+  expect_null(doc_assets_for_file("paper.tex", repo, "![](missing.png)"))
+
+  # diff_refs() carries assets into payload
+  writeLines(c("# Title", "", "![Broken](figs/nope.png)"),
+             file.path(repo, "analysis", "chapter.qmd"))
+  w <- diff_refs(file.path(repo, "analysis", "chapter.qmd"))
+  expect_equal(as.character(w$x$assets$missingImages), "figs/nope.png")
+})

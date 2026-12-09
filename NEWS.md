@@ -1,5 +1,30 @@
 # worddiff 0.1.0
 
+* **Quarto & academic document diff suite**:
+  * **Prose-only word count & net delta** in the status bar (e.g.,
+    `Prose: 45 → 50 (+5)`), excluding YAML front matter, fenced code chunks,
+    comments, and markup.
+  * **Section outline & per-section change map** (`Outline` button or `o`
+    key): clickable heading pills with per-section change counts and high-risk
+    badges to jump directly to modified sections.
+  * **Inline executable code guard**: flags edits or removals of inline
+    `` `r ...` `` / `` `{r}` `` / `` `{python}` `` expressions and elevates
+    replacements with hardcoded numbers to high risk.
+  * **YAML front-matter & execution-policy diff**: highlights changes to
+    `execute.eval`, `freeze`, `cache`, `bibliography`, `csl`, and `filters` as
+    high risk, and title/author/format/date edits as checks.
+  * **Math / LaTeX equation diffing & rendered preview**: detects edited
+    inline and display equations, elevates sign or relation flips to high risk,
+    and opens a zero-dependency rendered Before vs. After preview modal when
+    clicking a math risk chip.
+  * **Markdown pipe-table & figure diffing + visual image diff**: flags table
+    structure changes and numeric cell edits, checks figure paths/captions and
+    missing local image files, and compares changed image files (`.png`,
+    `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`) visually with Side-by-side and
+    interactive Swipe slider views.
+  * **Footnotes, callouts & Quarto shortcodes**: flags undefined footnote
+    references or deleted referenced definitions, callout type changes, and
+    `{{< include >}}` / `{{< embed >}}` shortcode edits.
 * **Meaning model upgraded to Transformers.js v4.3.2 with optional WebGPU**:
   uses the ONNX Runtime Web `.asyncify` runtime with automatic WebGPU
   acceleration (`meaning_model_download(webgpu = TRUE)` for `fp16` on

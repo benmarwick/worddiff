@@ -93,10 +93,12 @@ diff_refs <- function(file, base = NULL, compare = "WORKTREE", theirs = NULL, re
   if (is.null(theirs)) {
     base <- base %||% (if (nrow(cm)) cm$sha[1] else "INDEX")
     panes <- list(pane_for_ref(base, rel, repo, cm), pane_for_ref(compare, rel, repo, cm))
-    bib <- bib_keys_for_file(rel, repo, panes[[2]]$text %||% panes[[1]]$text)
+    doc_text <- panes[[2]]$text %||% panes[[1]]$text
+    bib <- bib_keys_for_file(rel, repo, doc_text)
+    assets <- doc_assets_for_file(rel, repo, doc_text)
     x <- make_payload("two", panes, rel, view = view, wrap = wrap,
                       ignore_whitespace = ignore_whitespace, theme = theme, meaning = meaning,
-                      bib = bib)
+                      bib = bib, assets = assets)
   } else {
     if (is.null(base)) {
       mine_commit <- if (compare %in% SPECIAL_REFS) "HEAD" else compare
@@ -105,10 +107,12 @@ diff_refs <- function(file, base = NULL, compare = "WORKTREE", theirs = NULL, re
     }
     panes <- list(pane_for_ref(compare, rel, repo, cm), pane_for_ref(base, rel, repo, cm),
                   pane_for_ref(theirs, rel, repo, cm))
-    bib <- bib_keys_for_file(rel, repo, panes[[1]]$text %||% panes[[2]]$text)
+    doc_text <- panes[[1]]$text %||% panes[[2]]$text
+    bib <- bib_keys_for_file(rel, repo, doc_text)
+    assets <- doc_assets_for_file(rel, repo, doc_text)
     x <- make_payload("three", panes, rel, wrap = wrap,
                       ignore_whitespace = ignore_whitespace, theme = theme, meaning = meaning,
-                      bib = bib)
+                      bib = bib, assets = assets)
   }
   worddiff_widget(x, width, height)
 }
@@ -177,6 +181,7 @@ diff_save <- function(x, file, title = NULL) {
     "<script>", read("worddiff-highlight.js"), "</script>",
     "<script>", read("worddiff-meaning.js"), "</script>",
     "<script>", read("worddiff-risk.js"), "</script>",
+    "<script>", read("worddiff-quarto.js"), "</script>",
     "<script>", read("worddiff-view.js"), "</script>",
     "<script type=\"application/json\" id=\"wd-data\">", json, "</script>",
     "<script>Worddiff.render(document.getElementById('wd'), ",

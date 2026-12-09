@@ -28,6 +28,21 @@ is_supported <- function(paths) {
   tolower(vapply(paths, file_ext, "")) %in% SUPPORTED_EXT
 }
 
+IMAGE_EXT <- c("png", "jpg", "jpeg", "gif", "webp", "svg")
+IMAGE_MIME <- c(
+  png = "image/png",
+  jpg = "image/jpeg",
+  jpeg = "image/jpeg",
+  gif = "image/gif",
+  webp = "image/webp",
+  svg = "image/svg+xml"
+)
+
+is_image <- function(paths) {
+  if (!length(paths)) return(logical(0))
+  tolower(vapply(paths, file_ext, "")) %in% IMAGE_EXT
+}
+
 as_text <- function(x) {
   if (is.null(x)) return(NULL)
   if (!is.character(x)) stop("Text must be a character vector or NULL.", call. = FALSE)
@@ -93,11 +108,52 @@ ref_label <- function(ref, path, file, commits, repo) {
 
 new_cache <- function() new.env(parent = emptyenv())
 
-# One pane: text, labels and flags for a ref.
+# One pane: text (or image data URI), labels and flags for a ref.
 pane_for_ref <- function(ref, file, repo, commits = NULL, editor_text = NULL, cache = NULL) {
   path <- path_at_ref(ref, file, commits)
   key <- paste(ref, path, sep = "\r")
   cacheable <- !is.null(cache) && grepl("^[0-9a-f]{40}$", ref)
+  if (is_image(path) && !identical(ref, "EDITOR")) {
+    bytes <- NULL
+    if (cacheable && exists(key, envir = cache, inherits = FALSE)) {
+      cached <- get(key, envir = cache)
+      bytes <- cached$bytes
+      path <- cached$path
+    } else {
+      bytes <- git_read_raw(ref, path, repo)
+      if (is.null(bytes) && !is.null(commits) && nrow(commits) && !(ref %in% SPECIAL_REFS)) {
+        for (p in setdiff(unique(commits$path), path)) {          # file renamed since
+          bytes <- git_read_raw(ref, p, repo)
+          if (!is.null(bytes)) { path <- p; break }
+        }
+      }
+      if (cacheable) assign(key, list(bytes = bytes, path = path), envir = cache)
+    }
+    lab <- ref_label(ref, path, file, commits, repo)
+    note <- NULL
+    data_uri <- NULL
+    nbytes <- NULL
+    if (!is.null(bytes) && length(bytes) > 0L) {
+      nbytes <- length(bytes)
+      if (nbytes <= 4e6) {
+        ext <- tolower(file_ext(path))
+        mime <- unname(IMAGE_MIME[ext])
+        if (is.na(mime)) mime <- unname(IMAGE_MIME[tolower(file_ext(file))])
+        b64 <- gsub("[\r\n]", "", jsonlite::base64_enc(bytes))
+        data_uri <- paste0("data:", mime, ";base64,", b64)
+      } else {
+        note <- "image too large to preview"
+      }
+    }
+    if (!is.null(note)) lab$sublabel <- paste(c(lab$sublabel, note), collapse = " \u00b7 ")
+    out <- list(text = NULL,
+                label = lab$label, sublabel = lab$sublabel, ref = ref, path = path,
+                editable = ref %in% c("WORKTREE", "EDITOR"))
+    if (!is.null(data_uri)) out$image <- data_uri
+    if (!is.null(nbytes)) out$bytes <- nbytes
+    if (!is.null(lab$ai) && nzchar(lab$ai)) out$ai <- lab$ai
+    return(out)
+  }
   text <- NULL
   if (cacheable && exists(key, envir = cache, inherits = FALSE)) {
     text <- get(key, envir = cache)
@@ -138,7 +194,8 @@ history_payload <- function(commits, base, compare) {
 
 make_payload <- function(mode, panes, filename, lang = NULL, history = NULL, view = NULL,
                          wrap = NULL, ignore_whitespace = FALSE, theme = NULL,
-                         toolbar = TRUE, meaning = TRUE, model = NULL, bib = NULL) {
+                         toolbar = TRUE, meaning = TRUE, model = NULL, bib = NULL,
+                         assets = NULL) {
   x <- list(
     mode = mode,
     filename = filename,
@@ -152,6 +209,9 @@ make_payload <- function(mode, panes, filename, lang = NULL, history = NULL, vie
   x$meaning <- model
   if (!is.null(bib)) {
     x$bib <- list(keys = I(as.character(bib$keys)), files = I(as.character(bib$files)))
+  }
+  if (!is.null(assets)) {
+    x$assets <- assets
   }
   x
 }

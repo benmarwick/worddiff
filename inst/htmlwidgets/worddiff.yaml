@@ -7,5 +7,6 @@ dependencies:
       - worddiff-highlight.js
       - worddiff-meaning.js
       - worddiff-risk.js
+      - worddiff-quarto.js
       - worddiff-view.js
     stylesheet: worddiff.css

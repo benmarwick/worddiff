@@ -226,18 +226,20 @@ raw_to_text <- function(r, max_bytes = 10e6) {
   x
 }
 
-#' Read a file's text at a ref
+#' Read a file's raw bytes at a ref
 #'
 #' `ref` is a commit, branch or tag, or one of `"WORKTREE"` (the file on
 #' disk), `"INDEX"` (staged), `"CHECKPOINT"` (see [checkpoint()]), or
 #' `":1"`, `":2"`, `":3"` (merge stages).
-#' Returns NULL when the file does not exist there, NA for binary files.
+#' Returns NULL when the file does not exist there.
 #' @noRd
-git_read <- function(ref, path, repo = ".") {
+git_read_raw <- function(ref, path, repo = ".") {
   if (identical(ref, "WORKTREE")) {
     f <- file.path(repo, path)
     if (!file.exists(f) || dir.exists(f)) return(NULL)
-    return(raw_to_text(readBin(f, "raw", file.size(f))))
+    sz <- file.size(f)
+    if (is.na(sz) || sz == 0) return(raw(0))
+    return(read_raw_retry(f, sz))
   }
   if (identical(ref, "CHECKPOINT")) ref <- CHECKPOINT_REF
   spec <- if (identical(ref, "INDEX")) {
@@ -247,7 +249,18 @@ git_read <- function(ref, path, repo = ".") {
   } else {
     paste0(ref, ":", path)
   }
-  raw_to_text(git_raw(c("cat-file", "blob", spec), repo, allow_fail = TRUE))
+  git_raw(c("cat-file", "blob", spec), repo, allow_fail = TRUE)
+}
+
+#' Read a file's text at a ref
+#'
+#' `ref` is a commit, branch or tag, or one of `"WORKTREE"` (the file on
+#' disk), `"INDEX"` (staged), `"CHECKPOINT"` (see [checkpoint()]), or
+#' `":1"`, `":2"`, `":3"` (merge stages).
+#' Returns NULL when the file does not exist there, NA for binary files.
+#' @noRd
+git_read <- function(ref, path, repo = ".") {
+  raw_to_text(git_read_raw(ref, path, repo))
 }
 
 #' Is a merge in progress, and which files conflict?

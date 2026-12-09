@@ -108,3 +108,346 @@ test('LaTeX citations and cross-references are checked; non-document files retur
   const rOut = R.analyse(E.compute({ base: 'x <- 1\n', sides: ['x <- 2\n'] }), 'r', null);
   assert.strictEqual(rOut.items.length, 0);
 });
+
+test('inline executable code guard flags hardcoded replacements, removals, edits, and ignores plain code', () => {
+  // 1. Replaced with hardcoded number -> high
+  const baseHard = 'The mean temperature was `r round(mean(temp), 1)` degrees.\n';
+  const sideHard = 'The mean temperature was 21.4 degrees.\n';
+  const outHard = R.analyse(E.compute({ base: baseHard, sides: [sideHard] }), 'quarto', null);
+  assert.ok(outHard.items.some(i =>
+    i.kind === 'inline' &&
+    i.severity === 'high' &&
+    i.title === 'Inline code replaced with hardcoded value' &&
+    i.detail.includes('`r round(mean(temp), 1)`')
+  ), JSON.stringify(outHard.items));
+
+  // 1b. Quarto `{python}` syntax replaced with percentage -> high
+  const basePy = 'Coverage reached `{python} pct` in trials.\n';
+  const sidePy = 'Coverage reached 95.5% in trials.\n';
+  const outPy = R.analyse(E.compute({ base: basePy, sides: [sidePy] }), 'quarto', null);
+  assert.ok(outPy.items.some(i =>
+    i.kind === 'inline' &&
+    i.severity === 'high' &&
+    i.title === 'Inline code replaced with hardcoded value'
+  ), JSON.stringify(outPy.items));
+
+  // 2. Removed without introducing a literal number -> high
+  const baseRem = 'We also computed `{julia} summary_label` for the group.\n';
+  const sideRem = 'We also computed the group summary.\n';
+  const outRem = R.analyse(E.compute({ base: baseRem, sides: [sideRem] }), 'markdown', null);
+  assert.ok(outRem.items.some(i =>
+    i.kind === 'inline' &&
+    i.severity === 'high' &&
+    i.title === 'Inline code expression removed' &&
+    i.detail.includes('`{julia} summary_label`')
+  ), JSON.stringify(outRem.items));
+
+  // 3. Edited or added inline code -> warn
+  const baseEdit = 'Sample size was `{r} nrow(df)` and status `{ojs} label`.\n';
+  const sideEdit = 'Sample size was `{r} nrow(clean_df)` and status `{ojs} label`.\n';
+  const outEdit = R.analyse(E.compute({ base: baseEdit, sides: [sideEdit] }), 'quarto', null);
+  assert.ok(outEdit.items.some(i =>
+    i.kind === 'inline' &&
+    i.severity === 'warn' &&
+    i.title === 'Inline code expression edited' &&
+    i.detail.includes('`{r} nrow(clean_df)`')
+  ), JSON.stringify(outEdit.items));
+  assert.ok(!outEdit.items.some(i => i.severity === 'high'));
+
+  // 4. Plain non-executable inline code changed to number -> no inline risk
+  const outPlain = R.analyse(E.compute({
+    base: 'Use `result` here.\n',
+    sides: ['Use 42 here.\n']
+  }), 'quarto', null);
+  assert.ok(!outPlain.items.some(i => i.kind === 'inline'));
+});
+
+test('YAML front-matter diff flags execution/bibliography settings as high and metadata as warn', () => {
+  const base = [
+    '---',
+    'title: Old Title',
+    'author: Alice',
+    'bibliography: refs.bib',
+    'execute:',
+    '  echo: false',
+    '  eval: true',
+    '  freeze: auto',
+    'format:',
+    '  html:',
+    '    toc: true',
+    '---',
+    '',
+    'Body text.'
+  ].join('\n');
+
+  // Metadata-only edit -> warn
+  const sideMeta = base.replace('title: Old Title', 'title: New Title');
+  const outMeta = R.analyse(E.compute({ base, sides: [sideMeta] }), 'quarto', null);
+  assert.ok(outMeta.items.some(i =>
+    i.kind === 'yaml' &&
+    i.severity === 'warn' &&
+    i.title.includes('YAML front matter changed') &&
+    i.title.includes('title')
+  ), JSON.stringify(outMeta.items));
+
+  // Nested execute.eval edit -> high
+  const sideExec = base.replace('  eval: true', '  eval: false');
+  const outExec = R.analyse(E.compute({ base, sides: [sideExec] }), 'quarto', null);
+  assert.ok(outExec.items.some(i =>
+    i.kind === 'yaml' &&
+    i.severity === 'high' &&
+    i.title.includes('YAML execution/header setting changed') &&
+    i.title.includes('execute.eval')
+  ), JSON.stringify(outExec.items));
+
+  // Bibliography / csl / filters edit -> high
+  const sideBib = base.replace('bibliography: refs.bib', 'bibliography: other.bib\ncsl: nature.csl');
+  const outBib = R.analyse(E.compute({ base, sides: [sideBib] }), 'markdown', null);
+  assert.ok(outBib.items.some(i =>
+    i.kind === 'yaml' &&
+    i.severity === 'high' &&
+    i.title.includes('bibliography')
+  ), JSON.stringify(outBib.items));
+
+  // Format option edit -> warn
+  const sideFmt = base.replace('    toc: true', '    toc: false');
+  const outFmt = R.analyse(E.compute({ base, sides: [sideFmt] }), 'quarto', null);
+  assert.ok(outFmt.items.some(i =>
+    i.kind === 'yaml' &&
+    i.severity === 'warn' &&
+    i.title.includes('format.html.toc')
+  ), JSON.stringify(outFmt.items));
+});
+
+test('math and LaTeX equation detector distinguishes sign/relation flips from edits and ignores currency', () => {
+  // 1. Inline math sign/relation flip -> high with math preview payload
+  const outRel = R.analyse(E.compute({
+    base: 'Significance requires $p < 0.05$.\n',
+    sides: ['Significance requires $p \\geq 0.05$.\n']
+  }), 'quarto', null);
+  const relItem = outRel.items.find(i => i.kind === 'math');
+  assert.ok(relItem, JSON.stringify(outRel.items));
+  assert.strictEqual(relItem.severity, 'high');
+  assert.strictEqual(relItem.title, 'Equation sign or relation changed');
+  assert.deepStrictEqual(relItem.math, { old: 'p < 0.05', new: 'p \\geq 0.05' });
+
+  // 2. Inline math non-operator edit -> warn
+  const outEdit = R.analyse(E.compute({
+    base: 'Model $y = \\alpha x$.\n',
+    sides: ['Model $y = \\beta x$.\n']
+  }), 'quarto', null);
+  const editItem = outEdit.items.find(i => i.kind === 'math');
+  assert.ok(editItem);
+  assert.strictEqual(editItem.severity, 'warn');
+  assert.strictEqual(editItem.title, 'Equation edited');
+  assert.deepStrictEqual(editItem.math, { old: 'y = \\alpha x', new: 'y = \\beta x' });
+
+  // 3. Multiline display math $$...$$ where only inner line changes (+ -> -)
+  const baseDisp = '$$\ny = \\beta_0 + \\beta_1 x\n$$\n';
+  const sideDisp = '$$\ny = \\beta_0 - \\beta_1 x\n$$\n';
+  const outDisp = R.analyse(E.compute({ base: baseDisp, sides: [sideDisp] }), 'markdown', null);
+  const dispItem = outDisp.items.find(i => i.kind === 'math');
+  assert.ok(dispItem, JSON.stringify(outDisp.items));
+  assert.strictEqual(dispItem.severity, 'high');
+  assert.deepStrictEqual(dispItem.math, { old: 'y = \\beta_0 + \\beta_1 x', new: 'y = \\beta_0 - \\beta_1 x' });
+
+  // 4. LaTeX \begin{equation} and \[...\]
+  const baseTex = '\\begin{equation}\na = b + c\n\\end{equation}\n\\[ x = 1 \\]\n';
+  const sideTex = '\\begin{equation}\na = b \\pm c\n\\end{equation}\n\\[ x = 2 \\]\n';
+  const outTex = R.analyse(E.compute({ base: baseTex, sides: [sideTex] }), 'latex', null);
+  const texMath = outTex.items.filter(i => i.kind === 'math');
+  assert.strictEqual(texMath.length, 2, JSON.stringify(texMath));
+  assert.strictEqual(texMath[0].severity, 'high');
+  assert.deepStrictEqual(texMath[0].math, { old: 'a = b + c', new: 'a = b \\pm c' });
+  assert.strictEqual(texMath[1].severity, 'warn');
+  assert.deepStrictEqual(texMath[1].math, { old: 'x = 1', new: 'x = 2' });
+
+  // 5. Currency values and escaped \$ do NOT trigger math risk
+  const outCurr = R.analyse(E.compute({
+    base: 'Tickets cost $50 to $100, or $50 - $60, with \\$x + y\\$.\n',
+    sides: ['Tickets cost $60 to $120, or $70 - $80, with \\$x - y\\$.\n']
+  }), 'quarto', null);
+  assert.ok(!outCurr.items.some(i => i.kind === 'math'), JSON.stringify(outCurr.items));
+});
+
+test('Markdown pipe-table detector flags structure changes as high and cell edits with numeric counts as warn', () => {
+  const base = [
+    '| Site | Mean | SD |',
+    '|------|------|----|',
+    '| North | 10.2 | 1.4 |',
+    '| South | 8.5 | 0.9 |'
+  ].join('\n');
+
+  // 1. Header edited -> high
+  const sideHdr = base.replace('| Site | Mean | SD |', '| Location | Mean | SD |');
+  const outHdr = R.analyse(E.compute({ base, sides: [sideHdr] }), 'quarto', null);
+  assert.ok(outHdr.items.some(i =>
+    i.kind === 'table' &&
+    i.severity === 'high' &&
+    i.title === 'Table structure changed'
+  ), JSON.stringify(outHdr.items));
+
+  // 2. Column count changed -> high
+  const sideCol = base.replace('| North | 10.2 | 1.4 |', '| North | 10.2 | 1.4 | 50 |');
+  const outCol = R.analyse(E.compute({ base, sides: [sideCol] }), 'quarto', null);
+  assert.ok(outCol.items.some(i =>
+    i.kind === 'table' &&
+    i.severity === 'high' &&
+    i.title === 'Table structure changed'
+  ), JSON.stringify(outCol.items));
+
+  // 3. Data cells edited (1 text + 1 numeric) -> warn
+  const sideCells = base.replace('| North | 10.2 | 1.4 |', '| East | 11.8 | 1.4 |');
+  const outCells = R.analyse(E.compute({ base, sides: [sideCells] }), 'quarto', null);
+  assert.ok(outCells.items.some(i =>
+    i.kind === 'table' &&
+    i.severity === 'warn' &&
+    i.title === 'Table cells edited (2 cells, 1 numeric)'
+  ), JSON.stringify(outCells.items));
+
+  // 4. Single non-numeric cell edited -> warn without numeric suffix
+  const sideText = base.replace('| South | 8.5 | 0.9 |', '| West | 8.5 | 0.9 |');
+  const outText = R.analyse(E.compute({ base, sides: [sideText] }), 'markdown', null);
+  assert.ok(outText.items.some(i =>
+    i.kind === 'table' &&
+    i.severity === 'warn' &&
+    i.title === 'Table cells edited (1 cell)'
+  ), JSON.stringify(outText.items));
+
+  // 5. Whitespace-only re-alignment -> no table risk
+  const sidePad = base.replace('| North | 10.2 | 1.4 |', '|  North  |  10.2  |  1.4  |');
+  const outPad = R.analyse(E.compute({ base, sides: [sidePad] }), 'quarto', null);
+  assert.ok(!outPad.items.some(i => i.kind === 'table'));
+});
+
+test('figure detector flags missing images as high and path or caption edits as warn', () => {
+  const base = '![Site map](figs/map_v1.png)\n';
+
+  // 1. Missing image on disk -> high
+  const sideMiss = '![Site map](figs/missing.png)\n';
+  const outMiss = R.analyse(
+    E.compute({ base, sides: [sideMiss] }),
+    'quarto',
+    null,
+    { missingImages: ['figs/missing.png'] }
+  );
+  assert.ok(outMiss.items.some(i =>
+    i.kind === 'figure' &&
+    i.severity === 'high' &&
+    i.title === 'Missing image file: figs/missing.png'
+  ), JSON.stringify(outMiss.items));
+
+  // 2. Image path changed (present on disk) -> warn
+  const sidePath = '![Site map](figs/map_v2.png)\n';
+  const outPath = R.analyse(E.compute({ base, sides: [sidePath] }), 'quarto', null, { missingImages: [] });
+  assert.ok(outPath.items.some(i =>
+    i.kind === 'figure' &&
+    i.severity === 'warn' &&
+    i.title === 'Figure image changed: figs/map_v2.png'
+  ), JSON.stringify(outPath.items));
+
+  // 3. Caption/alt text edited on same path -> warn
+  const sideCap = '![Updated site map showing transects](figs/map_v1.png)\n';
+  const outCap = R.analyse(E.compute({ base, sides: [sideCap] }), 'markdown', null);
+  assert.ok(outCap.items.some(i =>
+    i.kind === 'figure' &&
+    i.severity === 'warn' &&
+    i.title === 'Figure caption/alt text edited' &&
+    i.detail === 'figs/map_v1.png'
+  ), JSON.stringify(outCap.items));
+});
+
+test('footnotes, callouts, and Quarto shortcodes are flagged with expected severities', () => {
+  // 1. Footnotes: undefined added ref and removed still-referenced def -> high
+  const baseFn = [
+    'Claim one[^1] and claim two.',
+    '',
+    '[^1]: First note.'
+  ].join('\n');
+  const sideFn = [
+    'Claim one[^1] and claim two[^ghost].',
+    '',
+    'Removed note.'
+  ].join('\n');
+  const outFn = R.analyse(E.compute({ base: baseFn, sides: [sideFn] }), 'quarto', null);
+  assert.ok(outFn.items.some(i =>
+    i.kind === 'footnote' &&
+    i.severity === 'high' &&
+    i.title === 'Undefined footnote: [^ghost]'
+  ), JSON.stringify(outFn.items));
+  assert.ok(outFn.items.some(i =>
+    i.kind === 'footnote' &&
+    i.severity === 'high' &&
+    i.title === 'Removed footnote still referenced: [^1]'
+  ), JSON.stringify(outFn.items));
+
+  // Valid footnote added alongside its definition -> no footnote risk
+  const outFnOk = R.analyse(E.compute({
+    base: 'Text.\n',
+    sides: ['Text[^2].\n\n[^2]: Valid note.\n']
+  }), 'quarto', null);
+  assert.ok(!outFnOk.items.some(i => i.kind === 'footnote'), JSON.stringify(outFnOk.items));
+
+  // 2. Callouts: type changed and added -> warn
+  const outCallout = R.analyse(E.compute({
+    base: '::: {.callout-note}\nDetails.\n:::\n',
+    sides: ['::: {.callout-warning}\nDetails.\n:::\n']
+  }), 'quarto', null);
+  assert.ok(outCallout.items.some(i =>
+    i.kind === 'callout' &&
+    i.severity === 'warn' &&
+    i.title.includes('Callout changed') &&
+    i.title.includes('note') &&
+    i.title.includes('warning')
+  ), JSON.stringify(outCallout.items));
+
+  const outCalloutAdd = R.analyse(E.compute({
+    base: 'Plain text.\n',
+    sides: ['Plain text.\n::: {.callout-important}\nWatch out.\n:::\n']
+  }), 'quarto', null);
+  assert.ok(outCalloutAdd.items.some(i =>
+    i.kind === 'callout' &&
+    i.severity === 'warn' &&
+    i.title.includes('Callout changed') &&
+    i.title.includes('important')
+  ), JSON.stringify(outCalloutAdd.items));
+
+  // 3. Shortcodes: include/embed -> high, others -> warn
+  const baseSC = [
+    '{{< include _methods_v1.qmd >}}',
+    '',
+    '{{< video https://example.com/v1 >}}',
+    '',
+    'Unchanged {{< meta title >}} line.'
+  ].join('\n');
+  const sideSC = [
+    '{{< include _methods_v2.qmd >}}',
+    '',
+    '{{< video https://example.com/v2 >}}',
+    '',
+    'Edited prose with {{< meta title >}} line.'
+  ].join('\n');
+  const outSC = R.analyse(E.compute({ base: baseSC, sides: [sideSC] }), 'quarto', null);
+  assert.ok(outSC.items.some(i =>
+    i.kind === 'shortcode' &&
+    i.severity === 'high' &&
+    i.title === 'Shortcode changed: {{< include >}}'
+  ), JSON.stringify(outSC.items));
+  assert.ok(outSC.items.some(i =>
+    i.kind === 'shortcode' &&
+    i.severity === 'warn' &&
+    i.title === 'Shortcode edited: {{< video >}}'
+  ), JSON.stringify(outSC.items));
+  assert.ok(!outSC.items.some(i => i.title.includes('meta')), JSON.stringify(outSC.items));
+
+  // Embed shortcode -> high
+  const outEmbed = R.analyse(E.compute({
+    base: 'Results below.\n',
+    sides: ['Results below.\n{{< embed analysis.ipynb#fig-main >}}\n']
+  }), 'quarto', null);
+  assert.ok(outEmbed.items.some(i =>
+    i.kind === 'shortcode' &&
+    i.severity === 'high' &&
+    i.title === 'Shortcode changed: {{< embed >}}'
+  ), JSON.stringify(outEmbed.items));
+});

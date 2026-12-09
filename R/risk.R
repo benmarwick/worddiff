@@ -145,3 +145,82 @@ bib_keys_for_file <- function(file, repo, text = NULL) {
   if (!length(rel_files)) return(NULL)
   list(keys = sort(unique(keys)), files = rel_files)
 }
+
+DOC_ASSET_EXT <- c("qmd", "rmd", "md", "markdown")
+
+# Scan a Quarto/Markdown document for referenced relative image paths that do
+# not exist on disk (relative to the document directory or repository root).
+# Returns list(missingImages = I(character)) or NULL when none are missing.
+doc_assets_for_file <- function(file, repo, text = NULL) {
+  ext <- tolower(file_ext(file %||% ""))
+  if (!(ext %in% DOC_ASSET_EXT)) return(NULL)
+  if (is.null(text) || !length(text)) return(NULL)
+  if (length(text) > 1L) text <- paste(text, collapse = "\n")
+  if (is.na(text) || !nzchar(text)) return(NULL)
+
+  lines <- split_lines_exact(text)
+  if (!length(lines)) return(NULL)
+
+  start <- 1L
+  if (grepl("^---\\s*$", lines[1])) {
+    end <- which(grepl("^(---|\\.\\.\\.)\\s*$", lines[-1]))
+    if (length(end)) start <- end[1] + 2L
+  }
+  if (start > length(lines)) return(NULL)
+
+  repo_norm <- normalizePath(repo, winslash = "/", mustWork = FALSE)
+  doc_dir <- dirname(file.path(repo_norm, file))
+
+  in_fence <- FALSE
+  fence_char <- ""
+  fence_len <- 0L
+  refs <- character(0)
+
+  for (i in seq.int(start, length(lines))) {
+    line <- lines[i]
+    if (!in_fence) {
+      fm <- regexec("^\\s*(`{3,}|~{3,})", line, perl = TRUE)
+      fg <- regmatches(line, fm)[[1]]
+      if (length(fg) >= 2L) {
+        in_fence <- TRUE
+        fence_char <- substr(fg[2], 1L, 1L)
+        fence_len <- nchar(fg[2])
+        next
+      }
+    } else {
+      close_pat <- paste0("^\\s*", fence_char, "{", fence_len, ",}\\s*$")
+      if (grepl(close_pat, line, perl = TRUE)) {
+        in_fence <- FALSE
+      }
+      next
+    }
+
+    # Skip inline code spans so examples like `![](foo.png)` are not flagged.
+    scan_line <- gsub("`[^`]+`", "", line, perl = TRUE)
+    m <- gregexpr("!\\[[^\\]]*\\]\\(([^)\\s]+)", scan_line, perl = TRUE)
+    hits <- regmatches(scan_line, m)[[1]]
+    if (length(hits)) {
+      imgs <- sub("^!\\[[^\\]]*\\]\\(([^)\\s]+)$", "\\1", hits, perl = TRUE)
+      refs <- c(refs, imgs)
+    }
+  }
+
+  refs <- unique(refs[nzchar(refs)])
+  if (!length(refs)) return(NULL)
+
+  missing_images <- character(0)
+  for (img in refs) {
+    if (grepl("^(?:https?://|data:|#|//)", img, ignore.case = TRUE, perl = TRUE)) next
+    rel_img <- sub("^/+", "", img)
+    cands <- unique(c(
+      file.path(doc_dir, img),
+      file.path(repo_norm, rel_img)
+    ))
+    found <- any(vapply(cands, function(p) file.exists(p) && !dir.exists(p), logical(1)))
+    if (!found) missing_images <- c(missing_images, img)
+  }
+
+  missing_images <- unique(missing_images)
+  if (!length(missing_images)) return(NULL)
+  list(missingImages = I(missing_images))
+}
