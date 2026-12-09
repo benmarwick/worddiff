@@ -7,7 +7,7 @@
  */
 (function (root) {
   'use strict';
-  var Engine = root.WorddiffEngine, HL = root.WorddiffHighlight, Meaning = root.WorddiffMeaning;
+  var Engine = root.WorddiffEngine, HL = root.WorddiffHighlight, Meaning = root.WorddiffMeaning, Risk = root.WorddiffRisk;
 
   var PREF_KEY = 'worddiff:prefs:v1';
   function loadPrefs() { try { return JSON.parse(root.localStorage.getItem(PREF_KEY)) || {}; } catch (e) { return {}; } }
@@ -112,6 +112,7 @@
       state.cur = -1;
       state.meanOn = prefs.meaning !== false && o.meaning !== false;
       state.mcur = -1;
+      state.rcur = -1;
       state.mpop = null;
       compute();
       draw(!!keepPos);
@@ -177,6 +178,7 @@
       state.order = state.mode === 'three' ? [1, 0, 2] : [0, 1];
       // display order -> payload pane index
       state.paneOf = state.mode === 'three' ? [0, 1, 2] : [0, 1];
+      state.risk = Risk ? Risk.analyse(state.res, state.lang, payload.bib) : null;
       analyseMeaning();
     }
 
@@ -218,6 +220,7 @@
       h += '<div class="wd-tools">' +
         (state.mode === 'two' ? btn('swap', 'Swap', null, 'Swap the two sides (s)') : '') +
         meaningBtn() +
+        riskBtn() +
         btn('wrap', 'Wrap', state.wrap, 'Wrap long lines (w)') +
         btn('ws', 'Ignore spaces', state.ignoreWs, 'Ignore whitespace changes (i)') +
         btn('cb', 'Colour-blind', state.cb, 'Blue and orange instead of green and red (c)') +
@@ -351,10 +354,22 @@
       return ' class="' + cls + '"' + (b >= 0 ? ' data-b="' + b + '"' : '');
     }
 
+    function riskBannerHtml(bi) {
+      var R = state.risk;
+      if (!R || !R.byBlock || !R.byBlock[bi]) return '';
+      var chips = R.byBlock[bi].map(function (it) {
+        var icon = it.severity === 'high' ? '!' : '\u26a0';
+        return '<button type="button" class="wd-rchip is-' + it.severity + '" data-act="rpanel-open" data-ri="' + it.id +
+          '" title="' + esc(it.detail) + '"><span class="wd-ricon" aria-hidden="true">' + icon + '</span>' + esc(it.title) + '</button>';
+      }).join('');
+      return '<div class="wd-rbanner" data-b="' + bi + '">' + chips + '</div>';
+    }
+
     function splitRows() {
       var res = state.res, out = [];
       res.rows.forEach(function (row, idx) {
         var b = row.region, isStart = b >= 0 && res.blocks[b].row === idx;
+        if (isStart) { var rb = riskBannerHtml(b); if (rb) out.push(rb); }
         var h = '<div' + rowAttrs(row, idx) + '>';
         state.order.forEach(function (ci) { h += codeCell(ci, row.cells[ci]); });
         if (isStart) h += blockActionsHtml(b);
@@ -382,6 +397,7 @@
         function context(r) {
           var a0 = r.cells[0], a1 = r.cells[1];
           var isStart = first;
+          if (isStart) { var rb = riskBannerHtml(b); if (rb) out.push(rb); }
           out.push('<div class="wd-row u wd-inblk' + (isStart ? ' wd-bstart' : '') + (isKept(b) ? ' wd-kept' : '') +
             '" data-b="' + b + '"><div class="wd-n">' + (a0.line + 1) + '</div><div class="wd-n">' + mslot(1, a1.line) + (a1.line + 1) +
             '</div><div class="wd-c" data-ci="1" data-l="' + a1.line + '">' + lineHtml(res.lines[1][a1.line], state.syn[1][a1.line], null, null, layersFor(1, a1.line)) +
@@ -399,6 +415,7 @@
         function line(cell, ci) {
           var kc = cellClass(cell.kind, ci), sign = ci === 0 ? '\u2212' : '+';
           var isStart = first;
+          if (isStart) { var rb = riskBannerHtml(b); if (rb) out.push(rb); }
           var cls = 'wd-row u wd-inblk' + (isStart ? ' wd-bstart' : '') + (isKept(b) ? ' wd-kept' : '');
           first = false;
           out.push('<div class="' + cls + '" data-b="' + b + '"><div class="wd-n">' + (ci === 0 ? cell.line + 1 : '') + '</div><div class="wd-n">' +
@@ -435,6 +452,7 @@
         }
         var num = c1.line !== null ? mslot(1, c1.line) + (c1.line + 1) : '';
         var isStart = row.region >= 0 && res.blocks[row.region].row === idx;
+        if (isStart) { var rb = riskBannerHtml(row.region); if (rb) out.push(rb); }
         out.push('<div' + attrs + '><div class="wd-n">' + num + '</div><div class="wd-c' + (c1.line === null ? ' k-del' : '') + '" data-ci="' + (c1.line !== null ? 1 : 0) +
           '" data-l="' + (c1.line !== null ? c1.line : c0.line) + '">' + (body || '<span class="wd-empty">\u200b</span>') + '</div>' +
           (isStart ? blockActionsHtml(row.region) : '') + '</div>');
@@ -462,7 +480,7 @@
           '<span class="wd-plus">+' + fmtInt(res.stats[1].added) + '</span> <span class="wd-minus">\u2212' + fmtInt(res.stats[1].removed) + '</span> words)' +
           ' \u00b7 <span class="' + (conf ? 'wd-conf' : '') + '"><b>' + conf + '</b> conflict' + (conf === 1 ? '' : 's') + '</span>';
       }
-      return h + meaningStatus() + ' <span class="wd-keys">\u00b7 n and p step through changes \u00b7 ? for keys</span>';
+      return h + meaningStatus() + riskStatus() + ' <span class="wd-keys">\u00b7 n and p step through changes \u00b7 ? for keys</span>';
     }
 
     /* ---------------- ruler ---------------- */
@@ -479,6 +497,12 @@
           if (it.row === undefined) return;
           h += '<button type="button" class="wd-rmark is-mean v-' + it.verdict + '" data-mi="' + it.id + '" style="top:' + (it.row / res.rows.length * 100).toFixed(3) +
             '%" tabindex="-1" aria-label="Meaning check ' + (i + 1) + '"></button>';
+        });
+      }
+      if (state.risk && state.risk.items.length) {
+        state.risk.items.forEach(function (it) {
+          h += '<button type="button" class="wd-rmark is-risk is-' + it.severity + '" data-bi="' + it.block + '" style="top:' + (it.row / res.rows.length * 100).toFixed(3) +
+            '%" tabindex="-1" aria-label="' + esc(it.title) + '"></button>';
         });
       }
       return h;
@@ -611,6 +635,53 @@
       var n = state.meanOn ? M.toCheck.length : 0;
       return btn('meaning', 'Meaning' + (n ? '<span class="wd-mcount">' + n + '</span>' : ''), null,
         'Meaning checks: changed sentences whose meaning may have moved (m and M step through them)');
+    }
+
+    function riskBtn() {
+      var R = state.risk;
+      if (!R || !R.items.length) return '';
+      return btn('risks', 'Risks<span class="wd-rcount' + (R.highCount ? ' is-high' : '') + '">' + R.items.length + '</span>', null,
+        'Risk flags: citations, cross-references and code-chunk edits (r and R step through them)');
+    }
+
+    function riskStatus() {
+      var R = state.risk;
+      if (!R || !R.items.length) return '';
+      var n = R.items.length;
+      return ' \u00b7 <span class="wd-risk-stat' + (R.highCount ? ' is-high' : '') + '">' + n + ' risk flag' + (n === 1 ? '' : 's') + '</span>';
+    }
+
+    function showRiskPanel() {
+      var panel = root.querySelector('.wd-rpanel'); if (!panel) return;
+      var card = panel.querySelector('.wd-rcard'), R = state.risk;
+      if (!R || !R.items.length) { panel.hidden = true; return; }
+      var kindLabel = { citation: 'Citation', xref: 'Cross-reference', chunk: 'Code chunk' };
+      var list = '<ol class="wd-mlist">' + R.items.map(function (it) {
+        var icon = it.severity === 'high' ? '!' : '\u26a0';
+        return '<li><button type="button" data-act="rgo" data-ri="' + it.id + '">' +
+          '<span class="wd-rpill is-' + it.severity + '" aria-hidden="true">' + icon + '</span>' +
+          '<span class="wd-mgo-body"><span class="wd-mgo-v">' + esc(it.title) + '</span>' +
+          '<span class="wd-mgo-s">' + esc((kindLabel[it.kind] || it.kind) + ' \u00b7 ' + it.detail) + '</span></span>' +
+          '<span class="wd-mgo-l">line ' + it.line + '</span></button></li>';
+      }).join('') + '</ol>';
+      var bibNote = R.bibFiles.length
+        ? '<p class="wd-mnote">Citations checked against: ' + esc(R.bibFiles.join(', ')) + '.</p>'
+        : '<p class="wd-mnote">No .bib file found for this document; citation keys were not checked against a bibliography.</p>';
+      card.innerHTML = '<h3>Risk flags</h3>' +
+        '<p class="wd-mnote">Citations, cross-references and executable code chunks touched by these edits. Press <b>r</b> / <b>R</b> to step through them.</p>' +
+        list + bibNote +
+        '<button type="button" class="wd-btn" data-act="rpanel-close">Close</button>';
+      panel.hidden = false;
+    }
+
+    function gotoRisk(dir) {
+      var R = state.risk;
+      if (!R || !R.items.length) { toast('No risk flags here'); return; }
+      var n = R.items.length;
+      state.rcur = state.rcur < 0 ? (dir > 0 ? 0 : n - 1) : ((state.rcur + dir) % n + n) % n;
+      var it = R.items[state.rcur];
+      goto(it.block);
+      toast((state.rcur + 1) + ' of ' + n + ': ' + it.title);
     }
 
     function meaningStatus() {
@@ -871,12 +942,14 @@
         (state.mode === 'two' ? '<dt>a</dt><dd>Keep (mark reviewed) current change</dd>' : '') +
         (canUndoDisk() ? '<dt>x</dt><dd>Undo current change on disk</dd><dt>z</dt><dd>Restore last undone change</dd>' : '') +
         (state.mean && state.mean.prose ? '<dt>m / M</dt><dd>Next / previous meaning check</dd>' : '') +
+        (state.risk && state.risk.items.length ? '<dt>r / R</dt><dd>Next / previous risk flag</dd>' : '') +
         (state.mode === 'two' ? '<dt>u</dt><dd>Split, unified, track changes</dd><dt>s</dt><dd>Swap sides</dd>' : '') +
         '<dt>w</dt><dd>Wrap long lines</dd><dt>i</dt><dd>Ignore whitespace</dd><dt>c</dt><dd>Colour-blind palette</dd><dt>d</dt><dd>Theme</dd>' +
         (payload.history ? '<dt>[ and ]</dt><dd>Move Base back / forward one commit</dd><dt>{ and }</dt><dd>Move Compare back / forward</dd>' : '') +
         '<dt>Double-click</dt><dd>Open the line in the editor (working tree)</dd><dt>Esc</dt><dd>Close this help, or the viewer</dd></dl>' +
         '<button type="button" class="wd-btn" data-act="help-close">Close</button></div></div>' +
         '<div class="wd-help wd-mpanel" hidden role="dialog" aria-label="Meaning checks"><div class="wd-help-card wd-mcard"></div></div>' +
+        '<div class="wd-help wd-rpanel" hidden role="dialog" aria-label="Risk flags"><div class="wd-help-card wd-mcard wd-rcard"></div></div>' +
         '<div class="wd-float" hidden><button type="button" class="wd-btn" data-act="copy">Copy</button>' +
         (hooks.shiny ? '<button type="button" class="wd-btn" data-act="restore">Restore</button>' : '') + '</div>' +
         '<div class="wd-toast" role="status" aria-live="polite"></div>';
@@ -887,6 +960,7 @@
       updatePos();
       if (state.helpOpen) root.querySelector('.wd-help').hidden = false;
       if (state.panelOpen) showPanel();
+      if (state.riskPanelOpen) showRiskPanel();
     }
 
     /* Without wrapping, every row must share fixed column widths. */
@@ -1009,6 +1083,10 @@
         case 'help-close': state.helpOpen = false; root.querySelector('.wd-help').hidden = true; root.focus(); return;
         case 'mnext': gotoMeaning(1); return;
         case 'mprev': gotoMeaning(-1); return;
+        case 'rnext': gotoRisk(1); return;
+        case 'rprev': gotoRisk(-1); return;
+        case 'risks': closePop(); state.riskPanelOpen = true; showRiskPanel(); var rcl = root.querySelector('.wd-rpanel [data-act="rpanel-close"]'); if (rcl) rcl.focus(); return;
+        case 'rpanel-close': state.riskPanelOpen = false; root.querySelector('.wd-rpanel').hidden = true; root.focus(); return;
         case 'meaning': closePop(); state.panelOpen = true; showPanel(); var cl = root.querySelector('.wd-mpanel [data-act="mpanel-close"]'); if (cl) cl.focus(); return;
         case 'mpanel-close': state.panelOpen = false; root.querySelector('.wd-mpanel').hidden = true; root.focus(); return;
         case 'meaning-toggle': state.meanOn = !state.meanOn; prefs.meaning = state.meanOn; closePop(); if (state.meanOn) requestModel(); break;
@@ -1083,6 +1161,16 @@
           showItem(state.mean.items[+t.getAttribute('data-mi')]);
           return;
         }
+        if (a === 'rgo') {
+          state.riskPanelOpen = false; root.querySelector('.wd-rpanel').hidden = true;
+          var ri = +t.getAttribute('data-ri');
+          if (state.risk && state.risk.items[ri]) { state.rcur = ri; goto(state.risk.items[ri].block); }
+          return;
+        }
+        if (a === 'rpanel-open') {
+          state.riskPanelOpen = true; showRiskPanel();
+          return;
+        }
         if (a === 'keep-block') { keepBlock(+t.getAttribute('data-bi')); return; }
         if (a === 'undo-block') { undoBlock(+t.getAttribute('data-bi')); return; }
         act(a); return;
@@ -1155,12 +1243,14 @@
       var tg = e.target, tag = tg && tg.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (tg && tg.isContentEditable)) return;
       if (keyOwner(tg) !== root) return;                    // another widget, or none chosen yet
-      var k = e.key, map = { n: 'next', j: 'next', p: 'prev', k: 'prev', u: 'cycle-view', w: 'wrap', i: 'ws', c: 'cb', d: 'theme', s: 'swap', '?': 'help', m: 'mnext', M: 'mprev', a: 'keep', x: 'undo', z: 'undo-revert' };
+      var k = e.key, map = { n: 'next', j: 'next', p: 'prev', k: 'prev', u: 'cycle-view', w: 'wrap', i: 'ws', c: 'cb', d: 'theme', s: 'swap', '?': 'help', m: 'mnext', M: 'mprev', r: 'rnext', R: 'rprev', a: 'keep', x: 'undo', z: 'undo-revert' };
       if (k === 'Escape') {
         var help = root.querySelector('.wd-help');
         if (help && !help.hidden) { act('help-close'); e.preventDefault(); return; }
         var panel = root.querySelector('.wd-mpanel');
         if (panel && !panel.hidden) { act('mpanel-close'); e.preventDefault(); return; }
+        var rpanel = root.querySelector('.wd-rpanel');
+        if (rpanel && !rpanel.hidden) { act('rpanel-close'); e.preventDefault(); return; }
         if (state.mpop) { var back = state.mpop.key; closePop(); var bb = root.querySelector('.wd-mslot[data-mk="' + back + '"] .wd-mb'); if (bb) bb.focus(); e.preventDefault(); return; }
         emit('close', Date.now()); return;
       }

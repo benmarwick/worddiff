@@ -138,7 +138,7 @@ history_payload <- function(commits, base, compare) {
 
 make_payload <- function(mode, panes, filename, lang = NULL, history = NULL, view = NULL,
                          wrap = NULL, ignore_whitespace = FALSE, theme = NULL,
-                         toolbar = TRUE, meaning = TRUE, model = NULL) {
+                         toolbar = TRUE, meaning = TRUE, model = NULL, bib = NULL) {
   x <- list(
     mode = mode,
     filename = filename,
@@ -150,5 +150,8 @@ make_payload <- function(mode, panes, filename, lang = NULL, history = NULL, vie
                    meaning = !isFALSE(meaning))
   )
   x$meaning <- model
+  if (!is.null(bib)) {
+    x$bib <- list(keys = I(as.character(bib$keys)), files = I(as.character(bib$files)))
+  }
   x
 }

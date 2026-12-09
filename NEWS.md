@@ -1,5 +1,13 @@
 # worddiff 0.1.0
 
+* **Risk flags** for Quarto, R Markdown, Markdown and LaTeX diffs (in both
+  `word_diff()`, `diff_refs()` and saved HTML): checks added/changed citations
+  against `.bib` files declared in YAML, `_quarto.yml` or the repository;
+  flags broken cross-references (`@fig-`, `@tbl-`, `@sec-`, `\ref{}`) and
+  removed labels still referenced elsewhere; and highlights edits inside
+  executable code chunks (elevating execution options such as `#| eval: false`
+  to high severity). Step through flags with `r` / `R` or open the *Risks*
+  panel.
 * Per-change **Keep** and **Undo** in the diff viewer: mark individual changes
   as kept (`a`, or click *Keep*; progress shows in the status bar and ruler) or
   revert any single change back to the left pane on disk (`x`, or click *Undo*
