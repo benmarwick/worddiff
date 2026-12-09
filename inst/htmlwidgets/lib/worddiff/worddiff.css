@@ -23,6 +23,7 @@
   --wd-bg: #ffffff; --wd-fg: #1f2328; --wd-muted: #6e7781; --wd-faint: #8c959f;
   --wd-border: #e5e8ec; --wd-chrome: #f7f8fa; --wd-hover: rgba(31, 35, 40, .06);
   --wd-accent: #3b6fd9; --wd-accent-soft: rgba(59, 111, 217, .12);
+  --wd-ai: #7c3aed; --wd-ai-soft: rgba(124, 58, 237, .12);
   --wd-del-line: rgba(255, 92, 92, .09); --wd-del-word: rgba(255, 82, 82, .30); --wd-del-fg: #b3261e;
   --wd-ins-line: rgba(46, 160, 67, .10); --wd-ins-word: rgba(46, 160, 67, .32); --wd-ins-fg: #1a7f37;
   --wd-conf: #c99511; --wd-conf-line: rgba(212, 167, 44, .13);
@@ -36,6 +37,7 @@
   --wd-bg: #0f1216; --wd-fg: #e6edf3; --wd-muted: #8b949e; --wd-faint: #6e7681;
   --wd-border: #252b33; --wd-chrome: #14181e; --wd-hover: rgba(230, 237, 243, .07);
   --wd-accent: #6d9cff; --wd-accent-soft: rgba(109, 156, 255, .16);
+  --wd-ai: #c084fc; --wd-ai-soft: rgba(192, 132, 252, .18);
   --wd-del-line: rgba(248, 81, 73, .13); --wd-del-word: rgba(248, 81, 73, .42); --wd-del-fg: #ff9b93;
   --wd-ins-line: rgba(63, 185, 80, .13); --wd-ins-word: rgba(63, 185, 80, .42); --wd-ins-fg: #7ee787;
   --wd-conf: #e3b341; --wd-conf-line: rgba(227, 179, 65, .14);
@@ -91,6 +93,7 @@
 }
 .wd-dot:hover { border-color: var(--wd-accent); background: var(--wd-accent-soft); }
 .wd-dot.is-wt { border-style: dashed; }
+.wd-dot.is-ai { border-color: var(--wd-ai); box-shadow: 0 0 0 2px var(--wd-ai-soft); }
 .wd-dot.is-base { border-color: var(--wd-del-fg); background: var(--wd-del-word); }
 .wd-dot.is-compare { border-color: var(--wd-ins-fg); background: var(--wd-ins-word); }
 .wd-handle {
@@ -121,6 +124,11 @@
 .wd-head-one { display: block; }
 .wd-head-one .wd-hcell { padding-left: 12px; }
 .wd-hlabel { font-weight: 600; white-space: nowrap; }
+.wd-ai-badge {
+  display: inline-block; font-size: 10.5px; font-weight: 600; line-height: 1.3;
+  padding: 1px 6px; border-radius: 999px; white-space: nowrap; flex: none;
+  color: var(--wd-ai); background: var(--wd-ai-soft); border: 1px solid var(--wd-ai);
+}
 .wd-hsub { color: var(--wd-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wd-absent { color: var(--wd-del-fg); }
 .wd-role { font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--wd-muted); }

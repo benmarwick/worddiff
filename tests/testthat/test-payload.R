@@ -114,3 +114,47 @@ test_that("diff_save writes one self-contained HTML file", {
   expect_match(html, "<title>Diff of notes.md</title>", fixed = TRUE)
   expect_error(diff_save(list(), out), "worddiff widget")
 })
+
+test_that("AI commits carry badges in labels, panes and history payloads", {
+  skip_if_no_git()
+  repo <- make_repo()
+  writeLines("x <- 2", file.path(repo, "fit.R"))
+  run_git(repo, "commit", "-q", "-a",
+          "-m", "Tighten fit",
+          "-m", "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+          date = "2026-04-02T10:00:00")
+  cm <- git_commits("fit.R", repo)
+  labs <- commit_label(cm)
+  expect_match(labs[1], "AI:Claude$", perl = TRUE)
+  expect_false(grepl("AI:", labs[2], fixed = TRUE))
+
+  p1 <- pane_for_ref(cm$sha[1], "fit.R", repo, cm)
+  p2 <- pane_for_ref(cm$sha[2], "fit.R", repo, cm)
+  expect_equal(p1$ai, "Claude")
+  expect_null(p2$ai)
+
+  h <- history_payload(cm, cm$sha[2], cm$sha[1])
+  expect_equal(h$commits[[1]]$ai, "Claude")
+  expect_null(h$commits[[2]]$ai)
+})
+
+test_that("file_choices and gadget_changed_files group changed files first", {
+  skip_if_no_git()
+  repo <- make_repo()
+  ch0 <- gadget_changed_files(repo, has_checkpoint = FALSE)
+  expect_equal(ch0$source, "head")
+  expect_equal(nrow(ch0$files), 0)
+  expect_equal(file_choices(c("a.R", "b.qmd"), ch0$files, ch0$source), c("a.R", "b.qmd"))
+
+  checkpoint(repo = repo)
+  writeLines("x <- 9", file.path(repo, "fit.R"))
+  writeLines("new", file.path(repo, "added.md"))
+  ch1 <- gadget_changed_files(repo, has_checkpoint = TRUE)
+  expect_equal(ch1$source, "checkpoint")
+  expect_equal(ch1$files$path, c("added.md", "fit.R"))
+  fc <- file_choices(c("added.md", "analysis/chapter.qmd", "fit.R"), ch1$files, ch1$source)
+  expect_equal(names(fc), c("Changed since checkpoint (2)", "Other files"))
+  expect_equal(unname(unlist(fc[[1]])), c("added.md", "fit.R"))
+  expect_equal(names(fc[[1]]), c("A \u00b7 added.md", "M \u00b7 fit.R"))
+  expect_equal(unname(unlist(fc[[2]])), "analysis/chapter.qmd")
+})

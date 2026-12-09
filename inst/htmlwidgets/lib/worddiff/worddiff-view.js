@@ -192,8 +192,9 @@
       items.forEach(function (it, i) {
         var x = n === 1 ? 50 : (i / (n - 1)) * 100;
         var r = Math.min(7, 3 + Math.sqrt(it.lines || 0) / 2);
-        var tip = [it.short, it.date, it.subject, it.author].filter(Boolean).join(' \u00b7 ');
-        var cls = 'wd-dot' + (it.ref === hist.base ? ' is-base' : '') + (it.ref === hist.compare ? ' is-compare' : '') + (it.ref === 'WORKTREE' ? ' is-wt' : '');
+        var aiTag = it.ai ? (it.ai === 'AI' ? 'AI commit' : 'AI (' + it.ai + ')') : '';
+        var tip = [it.short, it.date, it.subject, it.author, aiTag].filter(Boolean).join(' \u00b7 ');
+        var cls = 'wd-dot' + (it.ref === hist.base ? ' is-base' : '') + (it.ref === hist.compare ? ' is-compare' : '') + (it.ref === 'WORKTREE' ? ' is-wt' : '') + (it.ai ? ' is-ai' : '');
         h += '<button type="button" class="' + cls + '" data-i="' + i + '" style="left:' + x.toFixed(3) + '%;width:' + (2 * r) + 'px;height:' + (2 * r) + 'px" title="' + esc(tip) + '" aria-label="' + esc(tip) + '"></button>';
       });
       var bi = indexOfRef(items, hist.base), ci = indexOfRef(items, hist.compare);
@@ -219,6 +220,12 @@
 
     /* ---------------- headers ---------------- */
 
+    function aiBadge(ai) {
+      if (!ai) return '';
+      var label = ai === 'AI' ? 'AI' : 'AI \u00b7 ' + ai;
+      return '<span class="wd-ai-badge" title="' + esc('Commit authored or co-authored by ' + ai) + '">' + esc(label) + '</span>';
+    }
+
     function headHtml() {
       var panes = payload.panes, h = '';
       if (state.view === 'split') {
@@ -226,7 +233,7 @@
         state.order.forEach(function (ci, d) {
           var p = panes[state.paneOf[d]], absent = state.res.absent[ci];
           h += '<div class="wd-hcell">' + (state.mode === 'three' ? '<span class="wd-role">' + ['Mine', 'Base', 'Theirs'][d] + '</span>' : '') +
-            '<span class="wd-hlabel">' + esc(p.label || '') + '</span>' +
+            '<span class="wd-hlabel">' + esc(p.label || '') + '</span>' + aiBadge(p.ai) +
             (p.sublabel ? '<span class="wd-hsub">' + esc(p.sublabel) + '</span>' : '') +
             (absent ? '<span class="wd-hsub wd-absent">file not present</span>' : '') + '</div>';
         });
@@ -234,8 +241,8 @@
       } else {
         var a = panes[0], b = panes[1];
         h += '<div class="wd-head wd-head-one"><div class="wd-hcell">' +
-          '<span class="wd-hlabel">' + esc(a.label || '') + '</span><span class="wd-arrow">\u2192</span>' +
-          '<span class="wd-hlabel">' + esc(b.label || '') + '</span>' +
+          '<span class="wd-hlabel">' + esc(a.label || '') + '</span>' + aiBadge(a.ai) + '<span class="wd-arrow">\u2192</span>' +
+          '<span class="wd-hlabel">' + esc(b.label || '') + '</span>' + aiBadge(b.ai) +
           (b.sublabel ? '<span class="wd-hsub">' + esc(b.sublabel) + '</span>' : '') + '</div></div>';
       }
       return h;

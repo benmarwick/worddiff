@@ -34,17 +34,26 @@ word_diff <- function(file = NULL, base = NULL, compare = NULL, theirs = NULL,
   repo <- git_root(repo %||% (if (!is.null(file)) dirname(normalizePath(file, mustWork = FALSE)) else "."))
   need_checkpoint(list(base, compare, theirs), repo)
   prefs <- load_prefs(repo)
+  has_checkpoint <- !is.na(git_rev(CHECKPOINT_REF, repo))
+  changed <- gadget_changed_files(repo, has_checkpoint)
   files <- git_files(repo)
-  rel <- rel_path(file, repo) %||% prefs$file
-  shown <- files[is_supported(files)]
-  if (is.null(rel) || !(rel %in% files)) rel <- if (!is.null(prefs$file) && prefs$file %in% files) prefs$file else shown[1]
+  all_files <- sort(unique(c(files, changed$files$path)))
+  rel <- rel_path(file, repo)
+  if (is.null(rel) && identical(base, "CHECKPOINT") && nrow(changed$files)) rel <- changed$files$path[1]
+  rel <- rel %||% prefs$file
+  shown <- sort(unique(c(files[is_supported(files)], changed$files$path)))
+  if (is.null(rel) || !(rel %in% all_files)) rel <- if (!is.null(prefs$file) && prefs$file %in% all_files) prefs$file else shown[1]
   if (is.null(rel) || is.na(rel)) stop("No files to compare in ", repo, ".", call. = FALSE)
   if (!(rel %in% shown)) shown <- sort(c(shown, rel))
 
   theme <- ide_theme()
-  ui <- gadget_ui(shown, rel, dark = identical(theme, "dark"), three_way = three_way)
+  open_changed <- identical(base, "CHECKPOINT") && nrow(changed$files) > 0
+  ui <- gadget_ui(file_choices(shown, changed$files, changed$source), rel,
+                  dark = identical(theme, "dark"), three_way = three_way,
+                  changed = changed, open_changed = open_changed)
   server <- gadget_server(repo, theme,
-                          start = list(file = rel, base = base, compare = compare, theirs = theirs))
+                          start = list(file = rel, base = base, compare = compare, theirs = theirs),
+                          changed = changed, open_changed = open_changed)
   v <- switch(viewer,
               dialog = shiny::dialogViewer("worddiff", width = 1500, height = 950),
               pane = shiny::paneViewer(minHeight = "maximize"),
@@ -79,18 +88,69 @@ select_options <- function() {
       "{option: function(item, escape) {",
       "  var p = String(item.label).split(' \\u00b7 ');",
       "  if (p.length < 3) return '<div class=\"wdg-opt\"><span class=\"wdg-subj\">' + escape(item.label) + '</span></div>';",
+      "  var ai = '';",
+      "  if (p.length >= 4 && /^AI:/.test(p[p.length - 1])) { ai = p.pop().slice(3); }",
+      "  var badge = ai ? '<span class=\"wdg-ai\">' + escape(ai === 'AI' ? 'AI' : 'AI \\u00b7 ' + ai) + '</span>' : '';",
       "  return '<div class=\"wdg-opt\"><span class=\"wdg-sha\">' + escape(p[0]) + '</span><span class=\"wdg-date\">' + escape(p[1]) +",
-      "    '</span><span class=\"wdg-subj\">' + escape(p.slice(2).join(' \\u00b7 ')) + '</span></div>';",
+      "    '</span>' + badge + '<span class=\"wdg-subj\">' + escape(p.slice(2).join(' \\u00b7 ')) + '</span></div>';",
       "}, item: function(item, escape) {",
       "  var p = String(item.label).split(' \\u00b7 ');",
       "  if (p.length < 3) return '<div>' + escape(item.label) + '</div>';",
-      "  return '<div class=\"wdg-opt\"><span class=\"wdg-sha\">' + escape(p[0]) + '</span><span class=\"wdg-subj\">' + escape(p[2]) + '</span></div>';",
+      "  var ai = '';",
+      "  if (p.length >= 4 && /^AI:/.test(p[p.length - 1])) { ai = p.pop().slice(3); }",
+      "  var badge = ai ? '<span class=\"wdg-ai\">' + escape(ai === 'AI' ? 'AI' : ai) + '</span>' : '';",
+      "  return '<div class=\"wdg-opt\"><span class=\"wdg-sha\">' + escape(p[0]) + '</span>' + badge + '<span class=\"wdg-subj\">' + escape(p[2]) + '</span></div>';",
       "}}"))
   )
 }
 
-gadget_css <- function() {
-  "
+file_select_options <- function() {
+  list(
+    searchField = list("label", "value"),
+    maxOptions = 2000,
+    render = I(paste0(
+      "{option: function(item, escape) {",
+      "  var m = String(item.label).match(/^([AMDRC]) \\u00b7 (.*)$/);",
+      "  if (!m) return '<div class=\"wdg-opt\"><span class=\"wdg-subj\">' + escape(item.label) + '</span></div>';",
+      "  return '<div class=\"wdg-opt\"><span class=\"wdg-st wdg-st-' + m[1] + '\">' + m[1] + '</span><span class=\"wdg-subj\">' + escape(m[2]) + '</span></div>';",
+      "}, item: function(item, escape) {",
+      "  var m = String(item.label).match(/^([AMDRC]) \\u00b7 (.*)$/);",
+      "  if (!m) return '<div>' + escape(item.label) + '</div>';",
+      "  return '<div class=\"wdg-opt\"><span class=\"wdg-st wdg-st-' + m[1] + '\">' + m[1] + '</span><span class=\"wdg-subj\">' + escape(m[2]) + '</span></div>';",
+      "}}"))
+  )
+}
+
+gadget_changed_files <- function(repo, has_checkpoint = !is.na(git_rev(CHECKPOINT_REF, repo))) {
+  df <- if (has_checkpoint) checkpoint_files(repo) else git_changed_files(repo)
+  if (nrow(df)) df <- df[order(df$path), , drop = FALSE]
+  rownames(df) <- NULL
+  list(source = if (has_checkpoint) "checkpoint" else "head", files = df)
+}
+
+file_choices <- function(files, changed_df, source = "head") {
+  if (is.null(changed_df) || !nrow(changed_df)) return(files)
+  ch_paths <- changed_df$path
+  ch_labels <- paste(changed_df$status, ch_paths, sep = " \u00b7 ")
+  grp <- if (identical(source, "checkpoint")) {
+    sprintf("Changed since checkpoint (%d)", nrow(changed_df))
+  } else {
+    sprintf("Changed since HEAD (%d)", nrow(changed_df))
+  }
+  out <- list()
+  out[[grp]] <- as.list(named(ch_paths, ch_labels))
+  rest <- setdiff(files, ch_paths)
+  if (length(rest)) out[["Other files"]] <- as.list(named(rest, rest))
+  out
+}
+
+gadget_css <- function(dark = FALSE) {
+  vars <- if (dark) {
+    ":root { --wdg-ai: #c084fc; --wdg-ai-bg: rgba(192,132,252,.18); --wdg-st-a: #7ee787; --wdg-st-m: #e3b341; --wdg-st-d: #ff9b93; --wdg-st-r: #c084fc; }"
+  } else {
+    ":root { --wdg-ai: #7c3aed; --wdg-ai-bg: rgba(124,58,237,.12); --wdg-st-a: #1a7f37; --wdg-st-m: #9a6700; --wdg-st-d: #b3261e; --wdg-st-r: #7c3aed; }"
+  }
+  paste0(vars, "
   html, body { height: 100%; }
   .wdg-bar { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap;
     padding: 8px 12px 10px; border-bottom: 1px solid var(--bs-border-color); }
@@ -101,11 +161,20 @@ gadget_css <- function() {
   .wdg-bar .selectize-input { min-height: 32px; padding: 5px 10px; font-size: 13px; border-radius: 7px;
     box-shadow: none; white-space: nowrap; overflow: hidden; }
   .wdg-bar .selectize-dropdown { font-size: 13px; }
-  .wdg-opt { display: flex; gap: 8px; align-items: baseline; white-space: nowrap; overflow: hidden; }
+  .wdg-opt { display: flex; gap: 6px; align-items: baseline; white-space: nowrap; overflow: hidden; }
   .wdg-sha { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-weight: 600; font-size: 12px; }
   .wdg-date { color: var(--bs-secondary-color); font-size: 12px; min-width: 3.8em; }
   .wdg-subj { overflow: hidden; text-overflow: ellipsis; }
-  .wdg-bar .btn { height: 32px; padding: 0 12px; font-size: 13px; border-radius: 7px; }
+  .wdg-ai { display: inline-block; font-size: 10.5px; font-weight: 600; line-height: 1.25;
+    padding: 1px 5px; border-radius: 999px; flex: none;
+    color: var(--wdg-ai); background: var(--wdg-ai-bg); border: 1px solid var(--wdg-ai); }
+  .wdg-st { display: inline-block; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+    font-size: 11px; font-weight: 700; width: 1.35em; text-align: center; border-radius: 4px; flex: none; }
+  .wdg-st-A { color: var(--wdg-st-a); background: rgba(46, 160, 67, .16); }
+  .wdg-st-M { color: var(--wdg-st-m); background: rgba(212, 167, 44, .22); }
+  .wdg-st-D { color: var(--wdg-st-d); background: rgba(255, 92, 92, .18); }
+  .wdg-st-R, .wdg-st-C { color: var(--wdg-st-r); background: var(--wdg-ai-bg); }
+  .wdg-bar .btn { height: 32px; padding: 0 12px; font-size: 13px; border-radius: 7px; white-space: nowrap; }
   .wdg-swap { align-self: flex-end; }
   .wdg-theirs { display: none; }
   .wdg-bar.is-three .wdg-theirs { display: block; }
@@ -113,10 +182,26 @@ gadget_css <- function() {
   .wdg-bar.is-three .wdg-compare { order: 1; }
   .wdg-bar.is-three .wdg-base { order: 2; }
   .wdg-bar.is-three .wdg-theirs { order: 3; }
-  .wdg-actions { order: 9; margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .wdg-actions { order: 9; margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .wdg-actions .shiny-input-container { margin-bottom: 0; width: auto !important; }
   .wdg-actions .form-check { margin: 0 6px 0 0; font-size: 13px; }
+  .wdg-changed { padding: 7px 12px; border-bottom: 1px solid var(--bs-border-color);
+    background: var(--bs-tertiary-bg, rgba(128,128,128,.06)); }
+  .wdg-changed[hidden] { display: none !important; }
+  .wdg-changed-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;
+    font-size: 12px; color: var(--bs-secondary-color); }
+  .wdg-changed-title { font-weight: 600; color: var(--bs-body-color); }
+  .wdg-changed-tools { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  .wdg-changed-tools .btn { height: 24px; padding: 0 8px; font-size: 12px; border-radius: 6px; white-space: nowrap; }
+  .wdg-changed-list { display: flex; flex-wrap: wrap; gap: 5px; max-height: 108px; overflow-y: auto; }
+  .wdg-cfile { display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+    padding: 2px 8px 2px 5px; font-size: 12px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--bs-border-color); background: var(--bs-body-bg); color: var(--bs-body-color); }
+  .wdg-cfile:hover { border-color: var(--bs-primary); }
+  .wdg-cfile.is-active { border-color: var(--bs-primary); background: rgba(59, 111, 217, .12); font-weight: 600; }
+  .wdg-cpath { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .wdg-main { min-height: 0; }
-  "
+  ")
 }
 
 gadget_js <- function() {
@@ -125,11 +210,24 @@ gadget_js <- function() {
     Shiny.addCustomMessageHandler('wdg-mode', function(m) {
       document.querySelector('.wdg-bar').classList.toggle('is-three', !!m.three);
     });
+    Shiny.addCustomMessageHandler('wdg-changed-open', function(m) {
+      var el = document.getElementById('wdg-changed-drawer');
+      if (el) el.hidden = !m.open;
+      var btn = document.getElementById('toggle_changed');
+      if (btn) btn.classList.toggle('active', !!m.open);
+    });
+  });
+  $(document).on('click', '.wdg-cfile', function() {
+    var p = this.getAttribute('data-path');
+    if (p && window.Shiny) {
+      Shiny.setInputValue('wdg_pick_file', { path: p, nonce: Date.now() }, { priority: 'event' });
+    }
   });
   "
 }
 
-gadget_ui <- function(files, selected, dark = FALSE, three_way = FALSE) {
+gadget_ui <- function(files, selected, dark = FALSE, three_way = FALSE,
+                      changed = NULL, open_changed = FALSE) {
   theme <- bslib::bs_theme(
     version = 5,
     bg = if (dark) "#0f1216" else "#ffffff",
@@ -139,18 +237,39 @@ gadget_ui <- function(files, selected, dark = FALSE, three_way = FALSE) {
                                        "Helvetica Neue", "Arial", "sans-serif"),
     "font-size-base" = "0.875rem"
   )
-  sel <- function(id, label, cls, choices = NULL, selected = NULL) {
+  sel <- function(id, label, cls, choices = NULL, selected = NULL, opts = select_options()) {
     htmltools::div(class = paste("wdg-field", cls),
                    shiny::selectizeInput(id, label, choices = choices, selected = selected,
-                                         width = "100%", options = select_options()))
+                                         width = "100%", options = opts))
+  }
+  n_changed <- if (!is.null(changed) && !is.null(changed$files)) nrow(changed$files) else 0L
+  changed_btn <- if (n_changed > 0L) {
+    shiny::actionButton(
+      "toggle_changed",
+      sprintf("Changed (%d)", n_changed),
+      class = paste("btn-outline-secondary", if (open_changed) "active"),
+      title = if (identical(changed$source, "checkpoint")) {
+        "Show files changed since the checkpoint"
+      } else {
+        "Show files changed since HEAD"
+      }
+    )
+  }
+  drawer <- if (n_changed > 0L) {
+    htmltools::tags$div(
+      id = "wdg-changed-drawer",
+      class = "wdg-changed",
+      hidden = if (!open_changed) NA else NULL,
+      shiny::uiOutput("changed_panel")
+    )
   }
   bslib::page_fillable(
     title = "worddiff", theme = theme, padding = 0, gap = 0,
-    htmltools::tags$head(htmltools::tags$style(htmltools::HTML(gadget_css())),
+    htmltools::tags$head(htmltools::tags$style(htmltools::HTML(gadget_css(dark = dark))),
                          htmltools::tags$script(htmltools::HTML(gadget_js()))),
     htmltools::div(
       class = paste("wdg-bar", if (three_way) "is-three"),
-      sel("file", "File", "wdg-file", choices = files, selected = selected),
+      sel("file", "File", "wdg-file", choices = files, selected = selected, opts = file_select_options()),
       sel("base", if (three_way) "Base (middle)" else "Base (left)", "wdg-base"),
       shiny::actionButton("swap", "Swap", class = "btn-outline-secondary wdg-swap",
                           title = "Swap Base and Compare (s)"),
@@ -158,12 +277,14 @@ gadget_ui <- function(files, selected, dark = FALSE, three_way = FALSE) {
       sel("theirs", "Theirs (right)", "wdg-theirs"),
       htmltools::div(
         class = "wdg-actions",
+        changed_btn,
         bslib::input_switch("three", "Three-way", value = three_way),
         shiny::actionButton("save", "Save HTML", class = "btn-outline-secondary",
                             title = "Save this diff as one HTML file to share"),
         shiny::actionButton("done", "Done", class = "btn-primary")
       )
     ),
+    drawer,
     bslib::as_fill_carrier(htmltools::div(class = "wdg-main", worddiffOutput("diff", height = "100%")))
   )
 }
@@ -216,15 +337,18 @@ default_refs <- function(three, commits, repo, file, merge, refs, head_branch, e
   list(compare = "WORKTREE", base = base, theirs = theirs, extra = extra)
 }
 
-gadget_server <- function(repo, theme, start) {
+gadget_server <- function(repo, theme, start, changed = NULL, open_changed = FALSE) {
   function(input, output, session) {
     meaning_serve()
     refs <- git_refs(repo)
     head_branch <- git_head_branch(repo)
     merge <- git_merge_state(repo)
     has_checkpoint <- !is.na(git_rev(CHECKPOINT_REF, repo))
+    changed_val <- shiny::reactiveVal(changed %||% gadget_changed_files(repo, has_checkpoint))
+    drawer_open <- shiny::reactiveVal(isTRUE(open_changed))
     cache <- new_cache()
     first <- TRUE
+    prefer_checkpoint <- FALSE
 
     commits <- shiny::reactive({
       shiny::req(input$file)
@@ -238,15 +362,23 @@ gadget_server <- function(repo, theme, start) {
     shiny::observeEvent(list(input$file, input$three), {
       three <- isTRUE(input$three)
       cm <- commits()
+      has_ed <- !is.null(editor_text())
       d <- default_refs(three, cm, repo, input$file, merge, refs, head_branch,
-                        editor = !is.null(editor_text()))
+                        editor = has_ed)
       if (first) {                                   # honour explicit arguments once
         d$base <- start$base %||% d$base
         d$compare <- start$compare %||% d$compare
         if (three) d$theirs <- start$theirs %||% d$theirs
         first <<- FALSE
+      } else if (!three && has_checkpoint &&
+                 (prefer_checkpoint || identical(shiny::isolate(input$base), "CHECKPOINT"))) {
+        d$base <- "CHECKPOINT"
+        d$compare <- if (has_ed) "EDITOR" else "WORKTREE"
+        prefer_checkpoint <<- FALSE
+      } else {
+        prefer_checkpoint <<- FALSE
       }
-      ch <- ref_choices(cm, refs, merge, input$file, has_editor = !is.null(editor_text()),
+      ch <- ref_choices(cm, refs, merge, input$file, has_editor = has_ed,
                         extra = d$extra, checkpoint = has_checkpoint)
       shiny::updateSelectizeInput(session, "base", label = if (three) "Base (middle)" else "Base (left)",
                                   choices = ch, selected = d$base)
@@ -254,6 +386,114 @@ gadget_server <- function(repo, theme, start) {
                                   choices = ch, selected = d$compare)
       shiny::updateSelectizeInput(session, "theirs", choices = ch, selected = d$theirs %||% "HEAD")
       session$sendCustomMessage("wdg-mode", list(three = three))
+    })
+
+    output$changed_panel <- shiny::renderUI({
+      ch <- changed_val()
+      df <- ch$files
+      n <- nrow(df)
+      src_label <- if (identical(ch$source, "checkpoint")) "since checkpoint" else "since HEAD"
+      title <- if (n == 0L) {
+        paste("No files changed", src_label)
+      } else {
+        sprintf("%d %s changed %s", n, if (n == 1L) "file" else "files", src_label)
+      }
+      cur <- input$file %||% ""
+      cur_base <- input$base %||% ""
+      vs_cp_btn <- if (identical(ch$source, "checkpoint") && !isTRUE(input$three) &&
+                       !identical(cur_base, "CHECKPOINT") && n > 0L) {
+        shiny::actionButton("vs_checkpoint", "Compare vs Checkpoint", class = "btn-outline-primary")
+      }
+      nav_btns <- if (n > 1L) {
+        htmltools::tagList(
+          shiny::actionButton("changed_prev", "\u2190 Prev", class = "btn-outline-secondary",
+                              title = "Previous changed file"),
+          shiny::actionButton("changed_next", "Next \u2192", class = "btn-outline-secondary",
+                              title = "Next changed file")
+        )
+      }
+      items <- if (n > 0L) {
+        lapply(seq_len(n), function(i) {
+          p <- df$path[i]; s <- df$status[i]
+          status_word <- switch(s, A = "Added", M = "Modified", D = "Deleted", R = "Renamed", C = "Copied", s)
+          htmltools::tags$button(
+            type = "button",
+            class = paste("wdg-cfile", if (identical(p, cur)) "is-active"),
+            `data-path` = p,
+            title = paste0(status_word, ": ", p),
+            htmltools::tags$span(class = paste0("wdg-st wdg-st-", s), s),
+            htmltools::tags$span(class = "wdg-cpath", p)
+          )
+        })
+      }
+      htmltools::tagList(
+        htmltools::div(
+          class = "wdg-changed-head",
+          htmltools::span(class = "wdg-changed-title", title),
+          htmltools::div(
+            class = "wdg-changed-tools",
+            vs_cp_btn,
+            nav_btns,
+            shiny::actionButton("changed_refresh", "Refresh", class = "btn-outline-secondary",
+                                title = "Rescan changed files")
+          )
+        ),
+        if (n > 0L) htmltools::div(class = "wdg-changed-list", items)
+      )
+    })
+
+    pick_changed_file <- function(path) {
+      ch <- changed_val()
+      if (identical(ch$source, "checkpoint") && !isTRUE(input$three)) {
+        if (identical(input$file, path)) {
+          shiny::updateSelectizeInput(session, "base", selected = "CHECKPOINT")
+          shiny::updateSelectizeInput(session, "compare",
+                                      selected = if (!is.null(editor_text())) "EDITOR" else "WORKTREE")
+          return(invisible())
+        }
+        prefer_checkpoint <<- TRUE
+      }
+      shiny::updateSelectizeInput(session, "file", selected = path)
+    }
+
+    step_changed_file <- function(dir) {
+      df <- changed_val()$files
+      n <- nrow(df)
+      if (!n) return(invisible())
+      i <- match(input$file, df$path)
+      nxt <- if (is.na(i)) 1L else ((i - 1L + dir) %% n) + 1L
+      pick_changed_file(df$path[nxt])
+    }
+
+    shiny::observeEvent(input$toggle_changed, {
+      nxt <- !isTRUE(drawer_open())
+      drawer_open(nxt)
+      session$sendCustomMessage("wdg-changed-open", list(open = nxt))
+    })
+    shiny::observeEvent(input$wdg_pick_file, {
+      p <- input$wdg_pick_file$path
+      if (!is.null(p) && nzchar(p)) pick_changed_file(p)
+    })
+    shiny::observeEvent(input$changed_prev, step_changed_file(-1L))
+    shiny::observeEvent(input$changed_next, step_changed_file(1L))
+    shiny::observeEvent(input$vs_checkpoint, {
+      if (has_checkpoint && !isTRUE(input$three)) {
+        shiny::updateSelectizeInput(session, "base", selected = "CHECKPOINT")
+        shiny::updateSelectizeInput(session, "compare",
+                                    selected = if (!is.null(editor_text())) "EDITOR" else "WORKTREE")
+      }
+    })
+    shiny::observeEvent(input$changed_refresh, {
+      has_checkpoint <<- !is.na(git_rev(CHECKPOINT_REF, repo))
+      ch <- gadget_changed_files(repo, has_checkpoint)
+      changed_val(ch)
+      files <- git_files(repo)
+      shown <- sort(unique(c(files[is_supported(files)], ch$files$path, input$file)))
+      shiny::updateSelectizeInput(session, "file",
+                                  choices = file_choices(shown, ch$files, ch$source),
+                                  selected = input$file)
+      shiny::updateActionButton(session, "toggle_changed",
+                                label = sprintf("Changed (%d)", nrow(ch$files)))
     })
 
     picks <- shiny::debounce(shiny::reactive(list(

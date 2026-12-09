@@ -45,7 +45,9 @@ fmt_day <- function(time) {
 
 commit_label <- function(cm) {
   if (!nrow(cm)) return(character(0))
-  paste(cm$short, vapply(cm$time, fmt_day, ""), cm$subject, cm$author, sep = " \u00b7 ")
+  base <- paste(cm$short, vapply(cm$time, fmt_day, ""), cm$subject, cm$author, sep = " \u00b7 ")
+  ai <- if ("ai" %in% names(cm)) cm$ai else rep("", nrow(cm))
+  ifelse(nzchar(ai), paste0(base, " \u00b7 AI:", ai), base)
 }
 
 # Path the file had at a ref (renames are followed through the history).
@@ -78,13 +80,15 @@ ref_label <- function(ref, path, file, commits, repo) {
   if (!is.na(i)) {
     sub <- paste(fmt_day(commits$time[i]), commits$subject[i], commits$author[i], sep = " \u00b7 ")
     if (!identical(path, file)) sub <- paste0(sub, " \u00b7 as ", path)
-    return(list(label = commits$short[i], sublabel = sub))
+    ai <- if ("ai" %in% names(commits) && nzchar(commits$ai[i])) commits$ai[i] else NULL
+    return(list(label = commits$short[i], sublabel = sub, ai = ai))
   }
   d <- git_describe(ref, repo)
   if (is.null(d)) return(list(label = ref, sublabel = "not found"))
   is_sha <- grepl("^[0-9a-f]{7,40}$", ref)
   list(label = if (is_sha) d$short else ref,
-       sublabel = paste(c(if (!is_sha) d$short, fmt_day(d$time), d$subject), collapse = " \u00b7 "))
+       sublabel = paste(c(if (!is_sha) d$short, fmt_day(d$time), d$subject), collapse = " \u00b7 "),
+       ai = if (!is.null(d$ai) && nzchar(d$ai)) d$ai else NULL)
 }
 
 new_cache <- function() new.env(parent = emptyenv())
@@ -113,16 +117,21 @@ pane_for_ref <- function(ref, file, repo, commits = NULL, editor_text = NULL, ca
   })
   if (length(text) == 1 && is.na(text)) text <- NULL
   if (!is.null(note)) lab$sublabel <- paste(c(lab$sublabel, note), collapse = " \u00b7 ")
-  list(text = if (is.null(text)) NULL else as.character(text),
-       label = lab$label, sublabel = lab$sublabel, ref = ref, path = path,
-       editable = ref %in% c("WORKTREE", "EDITOR"))
+  out <- list(text = if (is.null(text)) NULL else as.character(text),
+              label = lab$label, sublabel = lab$sublabel, ref = ref, path = path,
+              editable = ref %in% c("WORKTREE", "EDITOR"))
+  if (!is.null(lab$ai) && nzchar(lab$ai)) out$ai <- lab$ai
+  out
 }
 
 history_payload <- function(commits, base, compare) {
   if (is.null(commits) || !nrow(commits)) return(NULL)
+  ai_col <- if ("ai" %in% names(commits)) commits$ai else rep("", nrow(commits))
   rows <- lapply(seq_len(nrow(commits)), function(i) {
-    list(ref = commits$sha[i], short = commits$short[i], date = fmt_day(commits$time[i]),
-         subject = commits$subject[i], author = commits$author[i], lines = commits$lines[i])
+    row <- list(ref = commits$sha[i], short = commits$short[i], date = fmt_day(commits$time[i]),
+                subject = commits$subject[i], author = commits$author[i], lines = commits$lines[i])
+    if (nzchar(ai_col[i])) row$ai <- ai_col[i]
+    row
   })
   list(commits = rows, base = base, compare = compare, worktree = TRUE)
 }

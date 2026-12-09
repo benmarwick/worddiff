@@ -1,5 +1,13 @@
 # worddiff 0.1.0
 
+* `word_diff()` now lists all files changed since the checkpoint (or since
+  `HEAD` when no checkpoint is set) in a collapsible *Changed* bar and at the
+  top of the *File* dropdown, with `A`/`M`/`D`/`R` status badges, previous/next
+  file stepping, and persistent `CHECKPOINT` comparison as you switch files.
+* Commits authored or co-authored by AI assistants (detected from standard
+  trailers such as `Co-Authored-By`, bot identities, and generation footers)
+  now show subtle AI badges in the version dropdowns, pane headers and history
+  strip.
 * `checkpoint()` snapshots the working tree, untracked files included,
   without committing, staging or touching any file, so edits made afterwards
   (by you or an AI assistant) can be reviewed against it: pick *Checkpoint*

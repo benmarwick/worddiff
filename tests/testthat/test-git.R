@@ -75,3 +75,47 @@ test_that("merge state, merge base and refs", {
   expect_equal(git_merge_base("HEAD", "coauthor", repo), head)
   expect_true(is.na(git_upstream(repo)))
 })
+
+test_that("detect_ai_commit identifies AI trailers and bots without false positives", {
+  expect_equal(detect_ai_commit("Ben Marwick", "ben@uni.edu", "Fix typo",
+                                "Details.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"), "Claude")
+  expect_equal(detect_ai_commit("Ben Marwick", "ben@uni.edu", "Edit",
+                                "Co-authored-by: GitHub Copilot <copilot@github.com>"), "Copilot")
+  expect_equal(detect_ai_commit("Ben Marwick", "ben@uni.edu", "Edit",
+                                "Co-authored-by: Cursor Agent <cursoragent@cursor.com>"), "Cursor")
+  expect_equal(detect_ai_commit("Ben Marwick", "ben@uni.edu", "Edit",
+                                "Co-authored-by: OpenAI Codex <codex@openai.com>"), "Codex")
+  expect_equal(detect_ai_commit("Ben Marwick", "ben@uni.edu", "Edit",
+                                "Co-authored-by: aider <aider@aider.chat>"), "Aider")
+  expect_equal(detect_ai_commit("Ben Marwick", "ben@uni.edu", "Edit",
+                                "Generated-By: Custom Tool"), "AI")
+  expect_equal(detect_ai_commit("claude[bot]", "bot@example.com", "Auto edit", ""), "Claude")
+  expect_equal(detect_ai_commit("Ben Marwick", "ben@uni.edu", "Edit",
+                                "Generated with [Claude Code](https://claude.ai)"), "Claude")
+
+  # Human names that resemble tool names must not be flagged
+  expect_equal(detect_ai_commit("Claude Shannon", "shannon@bell-labs.com", "Theory", ""), "")
+  expect_equal(detect_ai_commit("Ben Marwick", "ben@uni.edu", "Draft",
+                                "Co-Authored-By: Claude Shannon <shannon@bell-labs.com>"), "")
+  expect_equal(detect_ai_commit("Devin Smith", "devin@uni.edu", "Methods", ""), "")
+})
+
+test_that("git_commits populates ai column and git_changed_files lists working-tree edits", {
+  skip_if_no_git()
+  repo <- make_repo()
+  writeLines("x <- 2", file.path(repo, "fit.R"))
+  run_git(repo, "commit", "-q", "-a",
+          "-m", "AI edit",
+          "-m", "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+          date = "2026-04-02T10:00:00")
+  cm <- git_commits("fit.R", repo)
+  expect_equal(cm$ai, c("Claude", ""))
+
+  writeLines("x <- 3", file.path(repo, "fit.R"))
+  writeLines("draft", file.path(repo, "notes.md"))
+  unlink(file.path(repo, "analysis", "chapter.qmd"))
+  cf <- git_changed_files(repo)
+  cf <- cf[order(cf$path), ]
+  expect_equal(cf$path, c("analysis/chapter.qmd", "fit.R", "notes.md"))
+  expect_equal(cf$status, c("D", "M", "A"))
+})

@@ -27,7 +27,18 @@ git_raw <- function(args, repo = ".", allow_fail = FALSE) {
   }
   size <- file.size(out)
   if (is.na(size) || size == 0) return(raw(0))
-  readBin(out, "raw", size)
+  read_raw_retry(out, size)
+}
+
+# On Windows, a freshly written temp file from system2() can briefly fail with
+# Permission denied (antivirus/minifilter lock); retry a few times.
+read_raw_retry <- function(path, size, tries = 5L) {
+  for (i in seq_len(tries)) {
+    res <- tryCatch(readBin(path, "raw", size), error = function(e) e)
+    if (!inherits(res, "error")) return(res)
+    if (i == tries) stop(res)
+    Sys.sleep(0.02 * i)
+  }
 }
 
 # Raw output as a single UTF-8 string, NULs turned into \035 for splitting.
@@ -75,7 +86,58 @@ rel_path <- function(file, root) {
 empty_commits <- function() {
   data.frame(sha = character(0), short = character(0), time = numeric(0),
              author = character(0), subject = character(0), path = character(0),
-             lines = integer(0), stringsAsFactors = FALSE)
+             lines = integer(0), ai = character(0), stringsAsFactors = FALSE)
+}
+
+# Identify commits authored or co-authored by an AI assistant from standard git
+# trailers, known bot identities, or generation footers. Returns a short label
+# ("Claude", "Copilot", "Cursor", "Codex", "Aider", "Gemini", "Devin", "AI") or "".
+detect_ai_commit <- function(author = "", email = "", subject = "", body = "") {
+  author <- tolower(trimws(author %||% ""))
+  email <- tolower(trimws(email %||% ""))
+  body <- body %||% ""
+  lines <- strsplit(body, "\r?\n")[[1]]
+  trailers <- tolower(lines[grepl("^\\s*(co-authored-by|generated-by|assisted-by|ai-assisted)\\s*:", lines, ignore.case = TRUE)])
+  tr <- paste(trailers, collapse = "\n")
+  low_body <- tolower(body)
+
+  match_tool <- function(text, strict_names = FALSE) {
+    if (!nzchar(text)) return("")
+    if (grepl("noreply@anthropic\\.com|claude\\[bot\\]|claude\\s+(code|opus|sonnet|haiku|bot|ai|[0-9])", text)) return("Claude")
+    if (!strict_names && grepl("^claude$", text)) return("Claude")
+    if (grepl("copilot@github\\.com|copilot-swe-agent|github-copilot|copilot\\[bot\\]|\\bcopilot\\b", text)) return("Copilot")
+    if (grepl("cursoragent@cursor\\.com|cursor\\[bot\\]|\\bcursor\\s+agent\\b", text)) return("Cursor")
+    if (grepl("codex@openai\\.com|openai\\s+codex|codex\\[bot\\]", text)) return("Codex")
+    if (grepl("aider@aider\\.chat|aider\\[bot\\]|\\baider\\b", text)) return("Aider")
+    if (grepl("gemini-code-assist|gemini\\[bot\\]|gemini\\s+(cli|code|[0-9])|\\bantigravity\\b", text)) return("Gemini")
+    if (grepl("devin-ai-integration|devin\\[bot\\]|\\bdevin\\s+ai\\b", text)) return("Devin")
+    if (grepl("windsurf|codeium|cline\\[bot\\]|roo-code|amazon-q|junie\\[bot\\]", text)) return("AI")
+    ""
+  }
+
+  # 1. Explicit git trailers (Co-Authored-By, Generated-By, Assisted-By, AI-Assisted)
+  if (length(trailers)) {
+    hit <- match_tool(tr, strict_names = TRUE)
+    if (nzchar(hit)) return(hit)
+    if (any(grepl("^\\s*(generated-by|assisted-by|ai-assisted)\\s*:", trailers))) return("AI")
+  }
+
+  # 2. Direct AI author identity (bot name or known assistant email)
+  if (grepl("noreply@anthropic\\.com", email) || grepl("^claude(\\[bot\\]|\\s+code)?$", author)) return("Claude")
+  if (grepl("copilot@github\\.com|copilot-swe-agent|github-copilot", paste(author, email))) return("Copilot")
+  if (grepl("cursoragent@cursor\\.com", email) || grepl("^cursor(\\s+agent|\\[bot\\])?$", author)) return("Cursor")
+  if (grepl("codex@openai\\.com", email) || grepl("^openai\\s+codex$", author)) return("Codex")
+  if (grepl("aider@aider\\.chat", email) || grepl("^aider$", author)) return("Aider")
+  if (grepl("gemini-code-assist", paste(author, email))) return("Gemini")
+  if (grepl("devin-ai-integration", paste(author, email))) return("Devin")
+
+  # 3. Generation footers in the commit body
+  if (grepl("generated\\s+(with|by)\\s+\\[?claude\\s+code", low_body)) return("Claude")
+  if (grepl("generated\\s+(with|by)\\s+(github\\s+)?copilot", low_body)) return("Copilot")
+  if (grepl("generated\\s+(with|by)\\s+cursor", low_body)) return("Cursor")
+  if (grepl("generated\\s+(with|by)\\s+(openai\\s+)?codex", low_body)) return("Codex")
+  if (grepl("generated\\s+(with|by)\\s+aider", low_body)) return("Aider")
+  ""
 }
 
 #' Commits that touched a file, newest first
@@ -84,7 +146,7 @@ empty_commits <- function() {
 #' @noRd
 git_commits <- function(file, repo = ".", max = 500, follow = TRUE) {
   args <- c("log", if (follow) c("--follow", "-M"), "-z", paste0("-n", max),
-            "--format=%x1e%H%x1f%h%x1f%at%x1f%an%x1f%s", "--numstat", "--", file)
+            "--format=%x1e%H%x1f%h%x1f%at%x1f%an%x1f%s%x1f%ae%x1f%b", "--numstat", "--", file)
   txt <- git_text(args, repo, allow_fail = TRUE)
   if (is.null(txt) || !nzchar(txt)) return(empty_commits())
   recs <- strsplit(txt, "\036", fixed = TRUE)[[1]]
@@ -95,7 +157,8 @@ git_commits <- function(file, repo = ".", max = 500, follow = TRUE) {
     rest <- if (pos > 0) substr(rec, pos + 1, nchar(rec)) else ""
     rest <- sub("^\n", "", rest)
     f <- strsplit(head, "\037", fixed = TRUE)[[1]]
-    f <- c(f, rep("", 5 - length(f)))
+    if (length(f) < 7) f <- c(f, rep("", 7 - length(f)))
+    body <- if (length(f) > 7) paste(f[7:length(f)], collapse = "\037") else f[7]
     toks <- strsplit(rest, "\035", fixed = TRUE)[[1]]
     path <- file
     lines <- 0L
@@ -109,8 +172,9 @@ git_commits <- function(file, repo = ".", max = 500, follow = TRUE) {
         path <- toks[3]                 # rename: new path at this commit
       }
     }
+    ai <- detect_ai_commit(f[4], f[6], f[5], body)
     data.frame(sha = f[1], short = f[2], time = as.numeric(f[3]), author = f[4],
-               subject = f[5], path = path, lines = lines, stringsAsFactors = FALSE)
+               subject = f[5], path = path, lines = lines, ai = ai, stringsAsFactors = FALSE)
   })
   do.call(rbind, rows)
 }
@@ -218,12 +282,48 @@ git_upstream <- function(repo = ".") {
   if (is.null(x) || !length(x)) NA_character_ else x[1]
 }
 
-# One-line summary of any commit-ish: short sha, time, author, subject.
+# One-line summary of any commit-ish: short sha, time, author, subject, ai.
 git_describe <- function(ref, repo = ".") {
-  x <- git_lines(c("log", "-1", "--format=%h%x1f%at%x1f%an%x1f%s", ref, "--"), repo,
-                 allow_fail = TRUE)
-  if (is.null(x) || !length(x)) return(NULL)
-  f <- strsplit(x[1], "\037", fixed = TRUE)[[1]]
-  f <- c(f, rep("", 4 - length(f)))
-  list(short = f[1], time = as.numeric(f[2]), author = f[3], subject = f[4])
+  txt <- git_text(c("log", "-1", "--format=%h%x1f%at%x1f%an%x1f%s%x1f%ae%x1f%b", ref, "--"), repo,
+                  allow_fail = TRUE)
+  if (is.null(txt) || !nzchar(txt)) return(NULL)
+  f <- strsplit(txt, "\037", fixed = TRUE)[[1]]
+  if (length(f) < 6) f <- c(f, rep("", 6 - length(f)))
+  body <- if (length(f) > 6) paste(f[6:length(f)], collapse = "\037") else f[6]
+  list(short = f[1], time = as.numeric(f[2]), author = f[3], subject = f[4],
+       ai = detect_ai_commit(f[3], f[5], f[4], body))
+}
+
+# Working-tree and staged files changed since HEAD (tracked and untracked).
+git_changed_files <- function(repo = ".") {
+  empty <- data.frame(status = character(0), path = character(0), stringsAsFactors = FALSE)
+  x <- git_text(c("status", "--porcelain", "-z", "--untracked-files=all"), repo, allow_fail = TRUE)
+  if (is.null(x) || !nzchar(x)) return(empty)
+  toks <- strsplit(x, "\035", fixed = TRUE)[[1]]
+  toks <- toks[nzchar(toks)]
+  if (!length(toks)) return(empty)
+  status <- character(0); path <- character(0)
+  i <- 1L
+  while (i <= length(toks)) {
+    rec <- toks[i]
+    if (nchar(rec) < 4) { i <- i + 1L; next }
+    xy <- substr(rec, 1, 2)
+    p <- substr(rec, 4, nchar(rec))
+    x1 <- substr(xy, 1, 1); y1 <- substr(xy, 2, 2)
+    if (xy == "??") {
+      s <- "A"
+    } else if (x1 %in% c("R", "C") || y1 %in% c("R", "C")) {
+      s <- if (x1 %in% c("R", "C")) x1 else y1
+      i <- i + 1L                       # skip original path token in -z format
+    } else if (x1 == "D" || y1 == "D") {
+      s <- "D"
+    } else if (x1 == "A") {
+      s <- "A"
+    } else {
+      s <- "M"
+    }
+    status <- c(status, s); path <- c(path, p)
+    i <- i + 1L
+  }
+  data.frame(status = status, path = path, stringsAsFactors = FALSE)
 }
