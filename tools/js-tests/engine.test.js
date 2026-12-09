@@ -195,3 +195,74 @@ test('revertBlock restores one block at a time (modify, insert, delete)', () => 
   assert.deepStrictEqual(r2, ['line 1', 'LINE TWO', 'line 3', 'line 4', 'added A', 'added B', 'line 5', 'line 6']);
   assert.strictEqual(E.revertBlock(res, 99), null);
 });
+
+test('moved paragraphs are paired (exact and lightly edited)', () => {
+  const base = [
+    '# Intro',
+    '',
+    'We excavated forty trenches along the river terrace in 2019.',
+    '',
+    'Context paragraph A stays in place.',
+    'Context paragraph B stays in place.',
+    '',
+    '# Discussion',
+    '',
+    'Closing remarks remain unchanged.'
+  ].join('\n');
+  const side = [
+    '# Intro',
+    '',
+    'Context paragraph A stays in place.',
+    'Context paragraph B stays in place.',
+    '',
+    '# Discussion',
+    '',
+    'We excavated forty trenches along the river terrace in 2019.',
+    '',
+    'Closing remarks remain unchanged.'
+  ].join('\n');
+  const res = E.compute({ base, sides: [side] });
+  const from = res.blocks.find(b => b.move && b.move.role === 'from');
+  const to = res.blocks.find(b => b.move && b.move.role === 'to');
+  assert.ok(from && to, 'expected paired moved blocks');
+  assert.strictEqual(from.move.exact, true);
+  assert.strictEqual(to.move.exact, true);
+  assert.strictEqual(res.blocks[from.move.peer], to);
+  assert.strictEqual(res.blocks[to.move.peer], from);
+
+  // Lightly edited moved paragraph (similarity >= 0.85)
+  const sideEdited = side.replace('in 2019.', 'in 2020.');
+  const res2 = E.compute({ base, sides: [sideEdited] });
+  const from2 = res2.blocks.find(b => b.move && b.move.role === 'from');
+  const to2 = res2.blocks.find(b => b.move && b.move.role === 'to');
+  assert.ok(from2 && to2, 'expected lightly edited moved blocks');
+  assert.strictEqual(from2.move.exact, false);
+});
+
+test('cosmetic changes (blank, whitespace, rewrap, typography) are classified; substantive edits are not', () => {
+  const base = [
+    'Line with  double   space.',
+    'Stable anchor one.',
+    'A long sentence wrapped across',
+    'two separate lines here.',
+    'Stable anchor two.',
+    'She said "hello" -- it\'s fine.',
+    'Stable anchor three.',
+    'We sampled 40 sites.'
+  ].join('\n');
+  const side = [
+    'Line with double space.',
+    'Stable anchor one.',
+    'A long sentence wrapped across two separate lines here.',
+    'Stable anchor two.',
+    'She said \u201chello\u201d \u2013 it\u2019s fine.',
+    'Stable anchor three.',
+    'We sampled 42 sites.'
+  ].join('\n');
+  const res = E.compute({ base, sides: [side] });
+  assert.strictEqual(res.blocks.length, 4);
+  assert.strictEqual(res.blocks[0].cosmeticReason, 'whitespace');
+  assert.strictEqual(res.blocks[1].cosmeticReason, 'rewrap');
+  assert.strictEqual(res.blocks[2].cosmeticReason, 'punctuation');
+  assert.ok(!res.blocks[3].cosmetic, 'substantive change must not be cosmetic');
+});

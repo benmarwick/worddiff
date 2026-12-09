@@ -580,13 +580,22 @@
         }
         rows.push({ cells: rowCells, region: rIdx, conflict: conflict });
       }
-      blocks.push({ row: firstRow, lastRow: rows.length - 1, conflict: conflict,
-                    sides: perSide.map(function (ps) { return ps.has; }),
-                    aStart: R.S, aEnd: R.E,
-                    bStart: perSide[0].start, bEnd: perSide[0].end });
+    var blkObj = { row: firstRow, lastRow: rows.length - 1, conflict: conflict,
+                   sides: perSide.map(function (ps) { return ps.has; }),
+                   aStart: R.S, aEnd: R.E,
+                   bStart: perSide[0].start, bEnd: perSide[0].end };
+      if (nSides === 1) {
+        var cosm = classifyCosmetic(baseLines, sideLines[0], blkObj);
+        if (cosm) { blkObj.cosmetic = true; blkObj.cosmeticReason = cosm; }
+      }
+      blocks.push(blkObj);
       p = R.E;
     });
     equalRange(p, nBase);
+
+    if (nSides === 1 && blocks.length >= 2) {
+      detectMoves(baseLines, sideLines[0], blocks, rows);
+    }
 
     return {
       lines: [baseLines].concat(sideLines),     // [base, side1, side2]
@@ -596,6 +605,83 @@
       stats: stats,
       words: [countWords(baseLines.join('\n'))].concat(sideLines.map(function (l) { return countWords(l.join('\n')); }))
     };
+  }
+
+  function normWs(lines) {
+    return lines.join(' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function normTypo(s) {
+    return s.replace(/[\u2018\u2019]/g, "'")
+      .replace(/[\u201c\u201d]/g, '"')
+      .replace(/\u2014/g, '---')
+      .replace(/\u2013/g, '--')
+      .replace(/\u00a0/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  // Classify a two-way block as purely cosmetic (blank lines, whitespace,
+  // line re-wrapping, or typographic quote/dash tweaks), or null if substantive.
+  function classifyCosmetic(baseLines, sideLines, blk) {
+    var a = baseLines.slice(blk.aStart, blk.aEnd);
+    var b = sideLines.slice(blk.bStart, blk.bEnd);
+    var na = normWs(a), nb = normWs(b);
+    if (!na && !nb) return 'blank';
+    if (na === nb) return a.length === b.length ? 'whitespace' : 'rewrap';
+    if (normTypo(na) === normTypo(nb)) return 'punctuation';
+    return null;
+  }
+
+  // Pair deleted and inserted line runs in different blocks whose normalized
+  // content moved to another location in the file (exact or >= 0.85 similarity).
+  function detectMoves(baseLines, sideLines, blocks, rows) {
+    var dels = [], inss = [];
+    blocks.forEach(function (blk, bi) {
+      if (blk.cosmetic) return;
+      var dLines = [], iLines = [], dFirst = -1, iFirst = -1;
+      for (var r = blk.row; r <= blk.lastRow; r++) {
+        var c0 = rows[r].cells[0], c1 = rows[r].cells[1];
+        if (c0.kind === 'del' && c0.line !== null) {
+          if (dFirst < 0) dFirst = c0.line;
+          dLines.push(baseLines[c0.line]);
+        }
+        if (c1.kind === 'ins' && c1.line !== null) {
+          if (iFirst < 0) iFirst = c1.line;
+          iLines.push(sideLines[c1.line]);
+        }
+      }
+      var dt = normWs(dLines), it = normWs(iLines);
+      if (dt.length >= 20) dels.push({ bi: bi, blk: blk, text: dt, toks: tokenize(dt), line: dFirst + 1 });
+      if (it.length >= 20) inss.push({ bi: bi, blk: blk, text: it, toks: tokenize(it), line: iFirst + 1 });
+    });
+    if (!dels.length || !inss.length) return;
+
+    var pairs = [];
+    dels.forEach(function (d) {
+      inss.forEach(function (ins) {
+        if (d.bi === ins.bi) return;
+        if (d.text === ins.text) {
+          pairs.push({ d: d, ins: ins, sim: 1, exact: true });
+          return;
+        }
+        var maxL = Math.max(d.text.length, ins.text.length);
+        var minL = Math.min(d.text.length, ins.text.length);
+        if (minL / maxL < 0.75) return;
+        var sim = lineSim(d.toks, ins.toks);
+        if (sim >= 0.85) pairs.push({ d: d, ins: ins, sim: sim, exact: false });
+      });
+    });
+    pairs.sort(function (x, y) { return (y.sim - x.sim) || (x.d.bi - y.d.bi); });
+
+    var usedD = Object.create(null), usedI = Object.create(null), moveId = 0;
+    pairs.forEach(function (p) {
+      if (usedD[p.d.bi] || usedI[p.ins.bi]) return;
+      usedD[p.d.bi] = true; usedI[p.ins.bi] = true;
+      moveId++;
+      p.d.blk.move = { id: moveId, role: 'from', peer: p.ins.bi, peerLine: p.ins.line, exact: p.exact };
+      p.ins.blk.move = { id: moveId, role: 'to', peer: p.d.bi, peerLine: p.d.line, exact: p.exact };
+    });
   }
 
   // Return new lines for side 0 with block `bi` reverted back to base.

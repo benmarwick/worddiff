@@ -35,7 +35,8 @@ claude.ai chat, where R could not be run; this file carries that context.
   the pane in Positron.
 - `R/meaning.R`: the optional meaning model (download, status, serve).
 - `inst/htmlwidgets/lib/worddiff/`: plain JavaScript, no build step.
-  - `worddiff-engine.js`: Myers diff, similarity pairing, word diff, three-way alignment.
+  - `worddiff-engine.js`: Myers diff, similarity pairing, word diff, three-way
+    alignment, hunk revert, moved-text detection, cosmetic-change classification.
   - `worddiff-highlight.js`: line tokenizers.
   - `worddiff-meaning.js`: meaning rules, sentence pairing, the model worker.
   - `worddiff-risk.js`: risk flags for citations (against `.bib`), cross-references, and executable code-chunk edits.
@@ -46,7 +47,7 @@ claude.ai chat, where R could not be run; this file carries that context.
 ## Checks
 
 ```sh
-node --test tools/js-tests/*.test.js            # 29 tests, all pass
+node --test tools/js-tests/*.test.js            # 31 tests, all pass
 python3 tools/meaning-harness/drive.py          # 38 browser checks with a stand-in model, all pass
 ```
 
@@ -122,9 +123,8 @@ time server), which is not a package problem.
 ## Ideas not started
 
 - Reviewing AI edits (checkpoint, changed-files list in the gadget, badges on
-  AI-made commits, keep/undo per change, and citation/cross-ref/code-chunk risk
-  flags are done; these build on them):
-  - moved-text detection, and hiding cosmetic changes;
+  AI-made commits, keep/undo per change, citation/cross-ref/code-chunk risk
+  flags, and moved-text/cosmetic filtering are done):
   - review progress with an exportable record.
 - pkgdown site with five articles (Diataxis: tutorial, how-to, reference,
   explanation).

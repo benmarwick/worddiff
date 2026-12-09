@@ -107,6 +107,7 @@
       var wrapPref = prose() ? prefs.wrapProse : prefs.wrapCode;
       state.wrap = o.wrap !== undefined && o.wrap !== null ? !!o.wrap : (wrapPref !== undefined ? wrapPref : prose());
       state.ignoreWs = !!o.ignoreWhitespace;
+      state.hideCosmetic = prefs.hideCosmetic === true;
       state.theme = o.theme && o.theme !== 'auto' ? o.theme : (prefs.theme || 'auto');
       state.cb = prefs.cb !== undefined ? prefs.cb : !!o.colourBlind;
       state.cur = -1;
@@ -161,6 +162,27 @@
       return n;
     }
 
+    function isHiddenBlock(bi) {
+      return !!(state.mode === 'two' && state.hideCosmetic && state.res && state.res.blocks[bi] && state.res.blocks[bi].cosmetic);
+    }
+
+    function visibleBlocks() {
+      var out = [];
+      if (!state.res || !state.res.blocks) return out;
+      state.res.blocks.forEach(function (blk, i) { if (!isHiddenBlock(i)) out.push(i); });
+      return out;
+    }
+
+    function cosmeticCount() {
+      if (state.mode !== 'two' || !state.res || !state.res.blocks) return 0;
+      return state.res.blocks.filter(function (b) { return !!b.cosmetic; }).length;
+    }
+
+    function moveCount() {
+      if (state.mode !== 'two' || !state.res || !state.res.blocks) return 0;
+      return state.res.blocks.filter(function (b) { return b.move && b.move.role === 'to'; }).length;
+    }
+
     function canUndoDisk() {
       return !!(hooks.shiny && state.mode === 'two' && payload && payload.panes && payload.panes[1] &&
         payload.panes[1].ref === 'WORKTREE' && state.res && !state.res.absent[0]);
@@ -185,7 +207,7 @@
     function persist() {
       if (prose()) prefs.wrapProse = state.wrap; else prefs.wrapCode = state.wrap;
       if (state.mode === 'two') prefs.view = state.view;
-      prefs.theme = state.theme; prefs.cb = state.cb;
+      prefs.theme = state.theme; prefs.cb = state.cb; prefs.hideCosmetic = state.hideCosmetic;
       savePrefs(prefs);
     }
 
@@ -221,6 +243,7 @@
         (state.mode === 'two' ? btn('swap', 'Swap', null, 'Swap the two sides (s)') : '') +
         meaningBtn() +
         riskBtn() +
+        cosmeticBtn() +
         btn('wrap', 'Wrap', state.wrap, 'Wrap long lines (w)') +
         btn('ws', 'Ignore spaces', state.ignoreWs, 'Ignore whitespace changes (i)') +
         btn('cb', 'Colour-blind', state.cb, 'Blue and orange instead of green and red (c)') +
@@ -326,7 +349,7 @@
     }
 
     function blockActionsHtml(bi) {
-      if (state.mode !== 'two') return '';
+      if (state.mode !== 'two' || isHiddenBlock(bi)) return '';
       var kept = isKept(bi);
       var h = '<div class="wd-bact' + (kept ? ' has-kept' : '') + '" data-b="' + bi + '">';
       h += '<button type="button" class="wd-bbtn wd-bkeep' + (kept ? ' is-kept' : '') +
@@ -349,20 +372,36 @@
         cls += ' wd-inblk';
         if (state.res.blocks[b].row === idx) cls += ' wd-bstart';
         if (row.conflict) cls += ' wd-conflict';
-        if (isKept(b)) cls += ' wd-kept';
+        if (isHiddenBlock(b)) cls += ' wd-cosm-hide';
+        else {
+          if (state.res.blocks[b].move) cls += ' wd-moved';
+          if (isKept(b)) cls += ' wd-kept';
+        }
       }
       return ' class="' + cls + '"' + (b >= 0 ? ' data-b="' + b + '"' : '');
     }
 
     function riskBannerHtml(bi) {
+      if (isHiddenBlock(bi)) return '';
+      var parts = [];
+      var blk = state.res && state.res.blocks[bi];
+      if (blk && blk.move) {
+        var mv = blk.move;
+        var arrow = mv.role === 'from' ? '\u2198' : '\u2197';
+        var label = (mv.role === 'from' ? 'Moved to line ' : 'Moved from line ') + mv.peerLine + (mv.exact ? '' : ' (edited)');
+        parts.push('<button type="button" class="wd-mchip" data-act="goto-block" data-bi="' + mv.peer +
+          '" title="Jump to matching moved block"><span class="wd-mchip-ico" aria-hidden="true">' + arrow + '</span>' + esc(label) + '</button>');
+      }
       var R = state.risk;
-      if (!R || !R.byBlock || !R.byBlock[bi]) return '';
-      var chips = R.byBlock[bi].map(function (it) {
-        var icon = it.severity === 'high' ? '!' : '\u26a0';
-        return '<button type="button" class="wd-rchip is-' + it.severity + '" data-act="rpanel-open" data-ri="' + it.id +
-          '" title="' + esc(it.detail) + '"><span class="wd-ricon" aria-hidden="true">' + icon + '</span>' + esc(it.title) + '</button>';
-      }).join('');
-      return '<div class="wd-rbanner" data-b="' + bi + '">' + chips + '</div>';
+      if (R && R.byBlock && R.byBlock[bi]) {
+        R.byBlock[bi].forEach(function (it) {
+          var icon = it.severity === 'high' ? '!' : '\u26a0';
+          parts.push('<button type="button" class="wd-rchip is-' + it.severity + '" data-act="rpanel-open" data-ri="' + it.id +
+            '" title="' + esc(it.detail) + '"><span class="wd-ricon" aria-hidden="true">' + icon + '</span>' + esc(it.title) + '</button>');
+        });
+      }
+      if (!parts.length) return '';
+      return '<div class="wd-rbanner" data-b="' + bi + '">' + parts.join('') + '</div>';
     }
 
     function splitRows() {
@@ -398,7 +437,8 @@
           var a0 = r.cells[0], a1 = r.cells[1];
           var isStart = first;
           if (isStart) { var rb = riskBannerHtml(b); if (rb) out.push(rb); }
-          out.push('<div class="wd-row u wd-inblk' + (isStart ? ' wd-bstart' : '') + (isKept(b) ? ' wd-kept' : '') +
+          var extra = isHiddenBlock(b) ? ' wd-cosm-hide' : ((res.blocks[b].move ? ' wd-moved' : '') + (isKept(b) ? ' wd-kept' : ''));
+          out.push('<div class="wd-row u wd-inblk' + (isStart ? ' wd-bstart' : '') + extra +
             '" data-b="' + b + '"><div class="wd-n">' + (a0.line + 1) + '</div><div class="wd-n">' + mslot(1, a1.line) + (a1.line + 1) +
             '</div><div class="wd-c" data-ci="1" data-l="' + a1.line + '">' + lineHtml(res.lines[1][a1.line], state.syn[1][a1.line], null, null, layersFor(1, a1.line)) +
             '</div>' + (isStart ? blockActionsHtml(b) : '') + '</div>');
@@ -416,7 +456,8 @@
           var kc = cellClass(cell.kind, ci), sign = ci === 0 ? '\u2212' : '+';
           var isStart = first;
           if (isStart) { var rb = riskBannerHtml(b); if (rb) out.push(rb); }
-          var cls = 'wd-row u wd-inblk' + (isStart ? ' wd-bstart' : '') + (isKept(b) ? ' wd-kept' : '');
+          var extra = isHiddenBlock(b) ? ' wd-cosm-hide' : ((res.blocks[b].move ? ' wd-moved' : '') + (isKept(b) ? ' wd-kept' : ''));
+          var cls = 'wd-row u wd-inblk' + (isStart ? ' wd-bstart' : '') + extra;
           first = false;
           out.push('<div class="' + cls + '" data-b="' + b + '"><div class="wd-n">' + (ci === 0 ? cell.line + 1 : '') + '</div><div class="wd-n">' +
             (ci === 1 ? mslot(1, cell.line) + (cell.line + 1) : '') + '</div><div class="wd-c ' + kc + '" data-ci="' + ci + '" data-l="' + cell.line + '"><span class="wd-sign" aria-hidden="true">' + sign + '</span>' +
@@ -467,8 +508,12 @@
       if (!res.blocks.length) return '<span class="wd-same">No differences between these versions</span>';
       if (state.mode === 'two') {
         s = res.stats[0];
-        var nk = keptCount();
-        h = '<b>' + res.blocks.length + '</b> change' + (res.blocks.length === 1 ? '' : 's') +
+        var nk = keptCount(), nc = cosmeticCount(), nm = moveCount(), visN = visibleBlocks().length;
+        var chLabel = state.hideCosmetic && nc
+          ? '<b>' + visN + '</b> change' + (visN === 1 ? '' : 's') + ' (' + nc + ' cosmetic hidden)'
+          : '<b>' + res.blocks.length + '</b> change' + (res.blocks.length === 1 ? '' : 's');
+        h = chLabel +
+          (nm ? ' \u00b7 <span class="wd-move-stat">' + nm + ' moved</span>' : '') +
           (nk ? ' \u00b7 <span class="wd-kept-stat">' + nk + ' of ' + res.blocks.length + ' kept</span>' : '') +
           ' \u00b7 <span class="wd-plus">' + fmtInt(s.added) + ' words added</span>' +
           ' \u00b7 <span class="wd-minus">' + fmtInt(s.removed) + ' removed</span>' +
@@ -488,8 +533,9 @@
     function rulerHtml() {
       var res = state.res, total = Math.max(1, state.rowEls ? state.rowEls.length : res.rows.length), h = '';
       res.blocks.forEach(function (b, i) {
+        if (isHiddenBlock(i)) return;
         var top = (b.row / res.rows.length) * 100, height = ((b.lastRow - b.row + 1) / res.rows.length) * 100;
-        var cls = 'wd-rmark' + (b.conflict ? ' is-conf' : '') + (isKept(i) ? ' is-kept' : '');
+        var cls = 'wd-rmark' + (b.conflict ? ' is-conf' : '') + (b.move ? ' is-moved' : '') + (isKept(i) ? ' is-kept' : '');
         h += '<button type="button" class="' + cls + '" data-bi="' + i + '" style="top:' + top.toFixed(3) + '%;height:max(3px,' + height.toFixed(3) + '%)" tabindex="-1" aria-label="Change ' + (i + 1) + '"></button>';
       });
       if (state.meanOn && state.mean) {
@@ -642,6 +688,13 @@
       if (!R || !R.items.length) return '';
       return btn('risks', 'Risks<span class="wd-rcount' + (R.highCount ? ' is-high' : '') + '">' + R.items.length + '</span>', null,
         'Risk flags: citations, cross-references and code-chunk edits (r and R step through them)');
+    }
+
+    function cosmeticBtn() {
+      var n = cosmeticCount();
+      if (!n) return '';
+      var lbl = state.hideCosmetic ? n + ' cosmetic hidden' : 'Hide cosmetic (' + n + ')';
+      return btn('cosmetic', lbl, state.hideCosmetic, 'Hide whitespace, re-wrapped lines and typographic tweaks (f)');
     }
 
     function riskStatus() {
@@ -944,7 +997,9 @@
         (state.mean && state.mean.prose ? '<dt>m / M</dt><dd>Next / previous meaning check</dd>' : '') +
         (state.risk && state.risk.items.length ? '<dt>r / R</dt><dd>Next / previous risk flag</dd>' : '') +
         (state.mode === 'two' ? '<dt>u</dt><dd>Split, unified, track changes</dd><dt>s</dt><dd>Swap sides</dd>' : '') +
-        '<dt>w</dt><dd>Wrap long lines</dd><dt>i</dt><dd>Ignore whitespace</dd><dt>c</dt><dd>Colour-blind palette</dd><dt>d</dt><dd>Theme</dd>' +
+        '<dt>w</dt><dd>Wrap long lines</dd><dt>i</dt><dd>Ignore whitespace</dd>' +
+        (cosmeticCount() ? '<dt>f</dt><dd>Hide or show cosmetic changes</dd>' : '') +
+        '<dt>c</dt><dd>Colour-blind palette</dd><dt>d</dt><dd>Theme</dd>' +
         (payload.history ? '<dt>[ and ]</dt><dd>Move Base back / forward one commit</dd><dt>{ and }</dt><dd>Move Compare back / forward</dd>' : '') +
         '<dt>Double-click</dt><dd>Open the line in the editor (working tree)</dd><dt>Esc</dt><dd>Close this help, or the viewer</dd></dl>' +
         '<button type="button" class="wd-btn" data-act="help-close">Close</button></div></div>' +
@@ -991,8 +1046,19 @@
 
     function updatePos() {
       var el2 = root.querySelector('.wd-pos');
-      var n = state.res.blocks.length;
-      if (el2) el2.textContent = n ? (state.cur >= 0 ? (state.cur + 1) + ' / ' + n : n + (n === 1 ? ' change' : ' changes')) : '';
+      var vis = visibleBlocks(), n = vis.length;
+      if (!el2) return;
+      if (!n) { el2.textContent = ''; return; }
+      var posIdx = vis.indexOf(state.cur);
+      el2.textContent = posIdx >= 0 ? (posIdx + 1) + ' / ' + n : n + (n === 1 ? ' change' : ' changes');
+    }
+
+    function stepVisible(dir) {
+      var vis = visibleBlocks(), n = vis.length;
+      if (!n) return;
+      var posIdx = vis.indexOf(state.cur);
+      var nxt = posIdx < 0 ? (dir > 0 ? 0 : n - 1) : ((posIdx + dir) % n + n) % n;
+      goto(vis[nxt]);
     }
 
     function markCur(bi) {
@@ -1075,10 +1141,11 @@
         case 'cycle-view': if (state.mode === 'two') state.view = state.view === 'split' ? 'unified' : state.view === 'unified' ? 'track' : 'split'; break;
         case 'wrap': state.wrap = !state.wrap; break;
         case 'ws': state.ignoreWs = !state.ignoreWs; compute(); state.cur = -1; break;
+        case 'cosmetic': state.hideCosmetic = !state.hideCosmetic; if (isHiddenBlock(state.cur)) state.cur = -1; break;
         case 'cb': state.cb = !state.cb; break;
         case 'theme': state.theme = state.theme === 'auto' ? 'light' : state.theme === 'light' ? 'dark' : 'auto'; break;
-        case 'next': goto(state.cur + 1); return;
-        case 'prev': goto(state.cur < 0 ? -1 : state.cur - 1); return;
+        case 'next': stepVisible(1); return;
+        case 'prev': stepVisible(-1); return;
         case 'help': closePop(); state.helpOpen = true; root.querySelector('.wd-help').hidden = false; root.querySelector('.wd-help [data-act="help-close"]').focus(); return;
         case 'help-close': state.helpOpen = false; root.querySelector('.wd-help').hidden = true; root.focus(); return;
         case 'mnext': gotoMeaning(1); return;
@@ -1171,6 +1238,7 @@
           state.riskPanelOpen = true; showRiskPanel();
           return;
         }
+        if (a === 'goto-block') { goto(+t.getAttribute('data-bi')); return; }
         if (a === 'keep-block') { keepBlock(+t.getAttribute('data-bi')); return; }
         if (a === 'undo-block') { undoBlock(+t.getAttribute('data-bi')); return; }
         act(a); return;
@@ -1243,7 +1311,7 @@
       var tg = e.target, tag = tg && tg.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (tg && tg.isContentEditable)) return;
       if (keyOwner(tg) !== root) return;                    // another widget, or none chosen yet
-      var k = e.key, map = { n: 'next', j: 'next', p: 'prev', k: 'prev', u: 'cycle-view', w: 'wrap', i: 'ws', c: 'cb', d: 'theme', s: 'swap', '?': 'help', m: 'mnext', M: 'mprev', r: 'rnext', R: 'rprev', a: 'keep', x: 'undo', z: 'undo-revert' };
+      var k = e.key, map = { n: 'next', j: 'next', p: 'prev', k: 'prev', u: 'cycle-view', w: 'wrap', i: 'ws', f: 'cosmetic', c: 'cb', d: 'theme', s: 'swap', '?': 'help', m: 'mnext', M: 'mprev', r: 'rnext', R: 'rprev', a: 'keep', x: 'undo', z: 'undo-revert' };
       if (k === 'Escape') {
         var help = root.querySelector('.wd-help');
         if (help && !help.hidden) { act('help-close'); e.preventDefault(); return; }

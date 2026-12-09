@@ -1,5 +1,11 @@
 # worddiff 0.1.0
 
+* **Moved-text detection** and **Hide cosmetic** filter in two-way diffs:
+  paragraphs or blocks relocated elsewhere in the file (exact or lightly
+  edited) are tinted teal with clickable *Moved to / Moved from line N* jump
+  pills instead of plain deletions and insertions; purely cosmetic blocks
+  (blank lines, whitespace, re-wrapped prose, curly quotes and dashes) can be
+  muted and skipped during `n`/`p` navigation with *Hide cosmetic* (`f`).
 * **Risk flags** for Quarto, R Markdown, Markdown and LaTeX diffs (in both
   `word_diff()`, `diff_refs()` and saved HTML): checks added/changed citations
   against `.bib` files declared in YAML, `_quarto.yml` or the repository;
