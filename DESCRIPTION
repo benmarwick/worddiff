@@ -1,16 +1,18 @@
 Package: worddiff
-Title: Word-Level Side-by-Side Git Diffs for 'RStudio'
+Title: Word-Level Side-by-Side 'Git' Diffs for 'RStudio' and 'Positron'
 Version: 0.1.0
 Authors@R:
     person("Ben", "Marwick", , "benmarwick@gmail.com", role = c("aut", "cre", "cph"))
-Description: An 'RStudio' addin and 'htmlwidget' that shows how a file
-    changed between any two points in its 'git' history: every line of both
-    versions, side by side, with changed words highlighted and syntax
-    colouring for R, 'Quarto', 'R Markdown', 'Markdown', 'YAML', 'BibTeX'
-    and 'LaTeX'. Includes a three-way view (mine, base, theirs) that marks
-    conflicting edits, a track-changes view for prose, checks that flag
-    changed sentences whose meaning may have flipped, and self-contained
-    HTML export for sharing.
+Description: An interactive 'RStudio' add-in, 'Positron' pane viewer and
+    'htmlwidget' for word-level, side-by-side 'Git' diffs of R, 'Quarto',
+    'R Markdown', 'Markdown', 'YAML', 'BibTeX' and 'LaTeX' files.
+    Provides split, unified, track-changes and three-way conflict views,
+    working-tree checkpoints, per-change keep and undo, 'Quarto' document
+    risk checks (citations, cross-references, code chunks, front matter,
+    equations, tables and figures), prose-only word counts, a navigable
+    section outline, visual side-by-side and swipe image diffs, optional
+    local meaning checks for changed sentences, and self-contained HTML
+    export for sharing.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends:
