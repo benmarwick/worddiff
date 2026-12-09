@@ -8,8 +8,9 @@ home:
   title: worddiff — Word-level side-by-side git diffs for R
   description: >
     Word-level, side-by-side git diffs of Quarto, R Markdown, Markdown, R,
-    YAML, BibTeX and LaTeX files, with three-way conflicts, checkpoints,
-    risk flags and optional local meaning checks.
+    YAML, BibTeX and LaTeX files in RStudio and Positron, with three-way
+    conflicts, checkpoints, Quarto document risk checks, prose word counts,
+    section outline, visual image diffs and optional local meaning checks.
 
 navbar:
   structure:
