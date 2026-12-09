@@ -9,12 +9,16 @@ HTMLWidgets.widget({
         window.Shiny.setInputValue(el.id + '_' + name, value, { priority: 'event' });
       }
     }
-    // The R session reports on a meaning-model download with this message.
+    // The R session reports on a meaning-model download or disk edit with these messages.
     if (HTMLWidgets.shinyMode && window.Shiny && window.Shiny.addCustomMessageHandler && !window.__worddiffMeaning) {
       window.__worddiffMeaning = true;
       window.Shiny.addCustomMessageHandler('worddiff-meaning', function (m) {
         var target = m && m.id ? document.getElementById(m.id) : null;
         if (target && target.__worddiff && target.__worddiff.meaningStatus) target.__worddiff.meaningStatus(m);
+      });
+      window.Shiny.addCustomMessageHandler('worddiff-toast', function (m) {
+        var target = m && m.id ? document.getElementById(m.id) : null;
+        if (target && target.__worddiff && target.__worddiff.notify) target.__worddiff.notify(m.message);
       });
     }
     return {

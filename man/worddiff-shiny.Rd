@@ -29,6 +29,7 @@ Use \code{worddiffOutput()} and \code{renderWorddiff()} to show a diff in a Shin
 app. The widget reports interactions as inputs named after the output id:
 \verb{<id>_pick} (a commit chosen on the history strip), \verb{<id>_swap},
 \verb{<id>_jump} (double-click on a working-tree line), \verb{<id>_restore},
-\verb{<id>_close} and \verb{<id>_meaning_download} (the reader asked for the meaning
-model; see \link{meaning-model}).
+\verb{<id>_undo_block} (revert one change on disk), \verb{<id>_undo_revert} (restore
+the last undone change), \verb{<id>_close} and \verb{<id>_meaning_download} (the
+reader asked for the meaning model; see \link{meaning-model}).
 }

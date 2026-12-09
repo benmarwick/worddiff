@@ -1,5 +1,11 @@
 # worddiff 0.1.0
 
+* Per-change **Keep** and **Undo** in the diff viewer: mark individual changes
+  as kept (`a`, or click *Keep*; progress shows in the status bar and ruler) or
+  revert any single change back to the left pane on disk (`x`, or click *Undo*
+  / *Restore file* when comparing the working tree). Line endings and trailing
+  newlines are preserved, stale files on disk are never overwritten, and *Undo
+  revert* (`z`) restores the exact previous bytes on disk.
 * `word_diff()` now lists all files changed since the checkpoint (or since
   `HEAD` when no checkpoint is set) in a collapsible *Changed* bar and at the
   top of the *File* dropdown, with `A`/`M`/`D`/`R` status badges, previous/next

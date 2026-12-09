@@ -81,6 +81,7 @@
     var emit = hooks.emit || function () {};
     var prefs = loadPrefs();
     var state = {};
+    var keptByScope = Object.create(null);
     var root = document.createElement('div');
     root.className = 'wd-root';
     root.tabIndex = 0;
@@ -95,6 +96,9 @@
     function prose() { return !!PROSE[state.lang]; }
 
     function setup(p) {
+      var prevFile = payload && payload.filename;
+      var keepPos = state.pendingPos && prevFile === p.filename ? state.pendingPos : null;
+      state.pendingPos = null;
       payload = p;
       var o = p.options || {};
       state.mode = p.mode === 'three' ? 'three' : 'two';
@@ -110,7 +114,55 @@
       state.mcur = -1;
       state.mpop = null;
       compute();
-      draw();
+      draw(!!keepPos);
+      if (keepPos && state.scroll) {
+        state.scroll.scrollTop = keepPos.top;
+        if (state.res.blocks.length) {
+          markCur(Math.min(keepPos.cur, state.res.blocks.length - 1));
+        }
+      }
+    }
+
+    function keepScope() {
+      var ref0 = payload && payload.panes && payload.panes[0] ? (payload.panes[0].ref || payload.panes[0].label || '') : '';
+      return (payload && payload.filename || '') + '\u241f' + ref0;
+    }
+
+    function keptMap() {
+      var k = keepScope();
+      if (!keptByScope[k]) keptByScope[k] = Object.create(null);
+      return keptByScope[k];
+    }
+
+    function computeBlockKeys() {
+      var seen = Object.create(null), res = state.res, keys = [];
+      if (!res || !res.blocks || state.mode !== 'two') return keys;
+      res.blocks.forEach(function (blk) {
+        var a = res.lines[0].slice(blk.aStart, blk.aEnd).join('\n');
+        var b = res.lines[1].slice(blk.bStart, blk.bEnd).join('\n');
+        var sig = a + '\u241e' + b;
+        var n = seen[sig] || 0;
+        seen[sig] = n + 1;
+        keys.push(sig + '\u241e' + n);
+      });
+      return keys;
+    }
+
+    function isKept(bi) {
+      if (state.mode !== 'two' || !state.blockKeys || bi < 0 || bi >= state.blockKeys.length) return false;
+      return !!keptMap()[state.blockKeys[bi]];
+    }
+
+    function keptCount() {
+      if (state.mode !== 'two' || !state.blockKeys) return 0;
+      var m = keptMap(), n = 0;
+      state.blockKeys.forEach(function (k) { if (m[k]) n++; });
+      return n;
+    }
+
+    function canUndoDisk() {
+      return !!(hooks.shiny && state.mode === 'two' && payload && payload.panes && payload.panes[1] &&
+        payload.panes[1].ref === 'WORKTREE' && state.res && !state.res.absent[0]);
     }
 
     function compute() {
@@ -119,6 +171,7 @@
         ? { base: panes[1].text, sides: [panes[0].text, panes[2].text] }
         : { base: panes[0].text, sides: [panes[1].text] };
       state.res = Engine.compute(texts, { ignoreWhitespace: state.ignoreWs, maxLineLength: (payload.options || {}).maxLineLength || 20000 });
+      state.blockKeys = computeBlockKeys();
       state.syn = state.res.lines.map(function (lines) { return HL.highlightLines(lines, state.lang); });
       // display order -> result cell index
       state.order = state.mode === 'three' ? [1, 0, 2] : [0, 1];
@@ -269,6 +322,23 @@
         '" data-ci="' + ci + '" data-l="' + cell.line + '">' + sr + html + '</div>';
     }
 
+    function blockActionsHtml(bi) {
+      if (state.mode !== 'two') return '';
+      var kept = isKept(bi);
+      var h = '<div class="wd-bact' + (kept ? ' has-kept' : '') + '" data-b="' + bi + '">';
+      h += '<button type="button" class="wd-bbtn wd-bkeep' + (kept ? ' is-kept' : '') +
+        '" data-act="keep-block" data-bi="' + bi + '" aria-pressed="' + (kept ? 'true' : 'false') +
+        '" title="' + (kept ? 'Unmark kept (a)' : 'Keep this change (a)') + '">' +
+        (kept ? '\u2713 Kept' : 'Keep') + '</button>';
+      if (canUndoDisk()) {
+        var lbl = state.res.absent[1] ? 'Restore file' : 'Undo';
+        var tip = state.res.absent[1] ? 'Restore this deleted file on disk (x)' : 'Undo this change on disk (x)';
+        h += '<button type="button" class="wd-bbtn wd-bundo" data-act="undo-block" data-bi="' + bi +
+          '" title="' + tip + '">' + lbl + '</button>';
+      }
+      return h + '</div>';
+    }
+
     function rowAttrs(row, idx) {
       var cls = 'wd-row';
       var b = row.region;
@@ -276,6 +346,7 @@
         cls += ' wd-inblk';
         if (state.res.blocks[b].row === idx) cls += ' wd-bstart';
         if (row.conflict) cls += ' wd-conflict';
+        if (isKept(b)) cls += ' wd-kept';
       }
       return ' class="' + cls + '"' + (b >= 0 ? ' data-b="' + b + '"' : '');
     }
@@ -283,8 +354,10 @@
     function splitRows() {
       var res = state.res, out = [];
       res.rows.forEach(function (row, idx) {
+        var b = row.region, isStart = b >= 0 && res.blocks[b].row === idx;
         var h = '<div' + rowAttrs(row, idx) + '>';
         state.order.forEach(function (ci) { h += codeCell(ci, row.cells[ci]); });
+        if (isStart) h += blockActionsHtml(b);
         out.push(h + '</div>');
       });
       return out.join('');
@@ -308,8 +381,11 @@
         }
         function context(r) {
           var a0 = r.cells[0], a1 = r.cells[1];
-          out.push('<div class="wd-row u wd-inblk' + (first ? ' wd-bstart' : '') + '" data-b="' + b + '"><div class="wd-n">' + (a0.line + 1) + '</div><div class="wd-n">' + mslot(1, a1.line) + (a1.line + 1) +
-            '</div><div class="wd-c" data-ci="1" data-l="' + a1.line + '">' + lineHtml(res.lines[1][a1.line], state.syn[1][a1.line], null, null, layersFor(1, a1.line)) + '</div></div>');
+          var isStart = first;
+          out.push('<div class="wd-row u wd-inblk' + (isStart ? ' wd-bstart' : '') + (isKept(b) ? ' wd-kept' : '') +
+            '" data-b="' + b + '"><div class="wd-n">' + (a0.line + 1) + '</div><div class="wd-n">' + mslot(1, a1.line) + (a1.line + 1) +
+            '</div><div class="wd-c" data-ci="1" data-l="' + a1.line + '">' + lineHtml(res.lines[1][a1.line], state.syn[1][a1.line], null, null, layersFor(1, a1.line)) +
+            '</div>' + (isStart ? blockActionsHtml(b) : '') + '</div>');
           first = false;
         }
         while (j < rows.length && rows[j].region === b) {
@@ -322,11 +398,13 @@
         flush();
         function line(cell, ci) {
           var kc = cellClass(cell.kind, ci), sign = ci === 0 ? '\u2212' : '+';
-          var cls = 'wd-row u wd-inblk' + (first ? ' wd-bstart' : '');
+          var isStart = first;
+          var cls = 'wd-row u wd-inblk' + (isStart ? ' wd-bstart' : '') + (isKept(b) ? ' wd-kept' : '');
           first = false;
           out.push('<div class="' + cls + '" data-b="' + b + '"><div class="wd-n">' + (ci === 0 ? cell.line + 1 : '') + '</div><div class="wd-n">' +
             (ci === 1 ? mslot(1, cell.line) + (cell.line + 1) : '') + '</div><div class="wd-c ' + kc + '" data-ci="' + ci + '" data-l="' + cell.line + '"><span class="wd-sign" aria-hidden="true">' + sign + '</span>' +
-            '<span class="wd-sr">' + SR[kc] + '</span>' + lineHtml(res.lines[ci][cell.line], state.syn[ci][cell.line], cell.marks, ci === 0 ? 'm-del' : 'm-ins', layersFor(ci, cell.line)) + '</div></div>');
+            '<span class="wd-sr">' + SR[kc] + '</span>' + lineHtml(res.lines[ci][cell.line], state.syn[ci][cell.line], cell.marks, ci === 0 ? 'm-del' : 'm-ins', layersFor(ci, cell.line)) +
+            '</div>' + (isStart ? blockActionsHtml(b) : '') + '</div>');
         }
         i = j;
       }
@@ -356,8 +434,10 @@
           body = '<del><span class="wd-sr">removed: </span>' + esc(res.lines[0][c0.line]) + '</del>';
         }
         var num = c1.line !== null ? mslot(1, c1.line) + (c1.line + 1) : '';
+        var isStart = row.region >= 0 && res.blocks[row.region].row === idx;
         out.push('<div' + attrs + '><div class="wd-n">' + num + '</div><div class="wd-c' + (c1.line === null ? ' k-del' : '') + '" data-ci="' + (c1.line !== null ? 1 : 0) +
-          '" data-l="' + (c1.line !== null ? c1.line : c0.line) + '">' + (body || '<span class="wd-empty">\u200b</span>') + '</div></div>');
+          '" data-l="' + (c1.line !== null ? c1.line : c0.line) + '">' + (body || '<span class="wd-empty">\u200b</span>') + '</div>' +
+          (isStart ? blockActionsHtml(row.region) : '') + '</div>');
       });
       return out.join('');
     }
@@ -369,7 +449,9 @@
       if (!res.blocks.length) return '<span class="wd-same">No differences between these versions</span>';
       if (state.mode === 'two') {
         s = res.stats[0];
+        var nk = keptCount();
         h = '<b>' + res.blocks.length + '</b> change' + (res.blocks.length === 1 ? '' : 's') +
+          (nk ? ' \u00b7 <span class="wd-kept-stat">' + nk + ' of ' + res.blocks.length + ' kept</span>' : '') +
           ' \u00b7 <span class="wd-plus">' + fmtInt(s.added) + ' words added</span>' +
           ' \u00b7 <span class="wd-minus">' + fmtInt(s.removed) + ' removed</span>' +
           ' \u00b7 ' + fmtInt(res.words[0]) + ' \u2192 ' + fmtInt(res.words[1]) + ' words';
@@ -389,7 +471,7 @@
       var res = state.res, total = Math.max(1, state.rowEls ? state.rowEls.length : res.rows.length), h = '';
       res.blocks.forEach(function (b, i) {
         var top = (b.row / res.rows.length) * 100, height = ((b.lastRow - b.row + 1) / res.rows.length) * 100;
-        var cls = 'wd-rmark' + (b.conflict ? ' is-conf' : '');
+        var cls = 'wd-rmark' + (b.conflict ? ' is-conf' : '') + (isKept(i) ? ' is-kept' : '');
         h += '<button type="button" class="' + cls + '" data-bi="' + i + '" style="top:' + top.toFixed(3) + '%;height:max(3px,' + height.toFixed(3) + '%)" tabindex="-1" aria-label="Change ' + (i + 1) + '"></button>';
       });
       if (state.meanOn && state.mean) {
@@ -786,6 +868,8 @@
         '<div class="wd-help" hidden role="dialog" aria-label="Keyboard shortcuts"><div class="wd-help-card">' +
         '<h3>Keyboard</h3><dl>' +
         '<dt>n / p</dt><dd>Next / previous change</dd>' +
+        (state.mode === 'two' ? '<dt>a</dt><dd>Keep (mark reviewed) current change</dd>' : '') +
+        (canUndoDisk() ? '<dt>x</dt><dd>Undo current change on disk</dd><dt>z</dt><dd>Restore last undone change</dd>' : '') +
         (state.mean && state.mean.prose ? '<dt>m / M</dt><dd>Next / previous meaning check</dd>' : '') +
         (state.mode === 'two' ? '<dt>u</dt><dd>Split, unified, track changes</dd><dt>s</dt><dd>Swap sides</dd>' : '') +
         '<dt>w</dt><dd>Wrap long lines</dd><dt>i</dt><dd>Ignore whitespace</dd><dt>c</dt><dd>Colour-blind palette</dd><dt>d</dt><dd>Theme</dd>' +
@@ -866,6 +950,49 @@
       state.toastTimer = setTimeout(function () { t.classList.remove('on'); }, 1800);
     }
 
+    function keepBlock(bi) {
+      if (state.mode !== 'two' || !state.res.blocks.length) return;
+      if (bi === undefined || bi === null || isNaN(bi) || bi < 0) bi = state.cur >= 0 ? state.cur : 0;
+      if (bi >= state.res.blocks.length) return;
+      var m = keptMap(), k = state.blockKeys[bi];
+      var nowKept = !m[k];
+      if (nowKept) m[k] = true; else delete m[k];
+      var top = state.scroll ? state.scroll.scrollTop : 0;
+      var target = bi;
+      if (nowKept) {
+        for (var j = 1; j < state.res.blocks.length; j++) {
+          var cand = (bi + j) % state.res.blocks.length;
+          if (!isKept(cand)) { target = cand; break; }
+        }
+      }
+      draw(true);
+      if (state.scroll) state.scroll.scrollTop = top;
+      markCur(target);
+      if (target !== bi && state.res.blocks[target]) {
+        var rows = root.querySelectorAll('.wd-row[data-b="' + target + '"]');
+        if (rows.length) scrollToEl(rows[0]);
+      }
+      toast(nowKept ? 'Marked change as kept' : 'Unmarked kept change');
+    }
+
+    function undoBlock(bi) {
+      if (!canUndoDisk() || !state.res.blocks.length) return;
+      if (bi === undefined || bi === null || isNaN(bi) || bi < 0) bi = state.cur >= 0 ? state.cur : 0;
+      if (bi >= state.res.blocks.length) return;
+      var blk = state.res.blocks[bi];
+      state.pendingPos = { cur: bi, top: state.scroll ? state.scroll.scrollTop : 0 };
+      emit('undo_block', {
+        path: payload.panes[1].path,
+        bStart: blk.bStart,
+        bEnd: blk.bEnd,
+        expected: state.res.lines[1].slice(blk.bStart, blk.bEnd),
+        replacement: state.res.lines[0].slice(blk.aStart, blk.aEnd),
+        absentSide: !!state.res.absent[1],
+        blockIndex: bi,
+        nonce: Date.now()
+      });
+    }
+
     function act(a) {
       switch (a) {
         case 'view-split': state.view = 'split'; break;
@@ -900,6 +1027,9 @@
           payload.panes = [payload.panes[1], payload.panes[0]]; compute(); state.cur = -1; break;
         case 'copy': copyBlock(false); return;
         case 'restore': copyBlock(true); return;
+        case 'keep': keepBlock(state.cur); return;
+        case 'undo': undoBlock(state.cur); return;
+        case 'undo-revert': if (hooks.shiny) emit('undo_revert', Date.now()); return;
         default: return;
       }
       persist();
@@ -953,6 +1083,8 @@
           showItem(state.mean.items[+t.getAttribute('data-mi')]);
           return;
         }
+        if (a === 'keep-block') { keepBlock(+t.getAttribute('data-bi')); return; }
+        if (a === 'undo-block') { undoBlock(+t.getAttribute('data-bi')); return; }
         act(a); return;
       }
       var m = e.target.closest('.wd-rmark');
@@ -973,6 +1105,19 @@
     });
 
     root.addEventListener('mouseover', function (e) {
+      var inRow = e.target.closest('.wd-row.wd-inblk');
+      var hb = inRow ? inRow.getAttribute('data-b') : null;
+      if (hb !== state.hoverBlk) {
+        if (state.hoverBlk !== undefined && state.hoverBlk !== null) {
+          var prev = root.querySelector('.wd-row.wd-bstart[data-b="' + state.hoverBlk + '"]');
+          if (prev) prev.classList.remove('wd-hover-blk');
+        }
+        state.hoverBlk = hb;
+        if (hb !== null) {
+          var cur = root.querySelector('.wd-row.wd-bstart[data-b="' + hb + '"]');
+          if (cur) cur.classList.add('wd-hover-blk');
+        }
+      }
       var c = e.target.closest('.wd-c.k-old, .wd-c.k-del');
       var fl = root.querySelector('.wd-float'); if (!fl) return;
       if (!c) { if (!e.target.closest('.wd-float')) fl.hidden = true; return; }
@@ -1010,7 +1155,7 @@
       var tg = e.target, tag = tg && tg.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (tg && tg.isContentEditable)) return;
       if (keyOwner(tg) !== root) return;                    // another widget, or none chosen yet
-      var k = e.key, map = { n: 'next', j: 'next', p: 'prev', k: 'prev', u: 'cycle-view', w: 'wrap', i: 'ws', c: 'cb', d: 'theme', s: 'swap', '?': 'help', m: 'mnext', M: 'mprev' };
+      var k = e.key, map = { n: 'next', j: 'next', p: 'prev', k: 'prev', u: 'cycle-view', w: 'wrap', i: 'ws', c: 'cb', d: 'theme', s: 'swap', '?': 'help', m: 'mnext', M: 'mprev', a: 'keep', x: 'undo', z: 'undo-revert' };
       if (k === 'Escape') {
         var help = root.querySelector('.wd-help');
         if (help && !help.hidden) { act('help-close'); e.preventDefault(); return; }
@@ -1039,6 +1184,7 @@
       state: state,
       act: act,
       goto: goto,
+      notify: function (msg) { if (msg) toast(msg); },
       // the R session reports how a model download went
       meaningStatus: function (msg) {
         state.mdl = null;

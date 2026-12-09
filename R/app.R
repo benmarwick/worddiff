@@ -12,7 +12,9 @@
 #' most recent commit that changed the file instead. During a merge, the
 #' three-way view starts on the merge stages of a conflicted file.
 #'
-#' The viewer only reads from git: it never stages, commits or checks out.
+#' The viewer never stages, commits or checks out in git. When comparing the
+#' working tree on disk, each change offers *Keep* (mark reviewed) and *Undo*
+#' (revert that single change on disk, with one-click restore).
 #' The R console is busy while it is open; press Esc or *Done* to close it.
 #'
 #' @param file File to compare. Defaults to the active editor tab.
@@ -216,6 +218,12 @@ gadget_js <- function() {
       var btn = document.getElementById('toggle_changed');
       if (btn) btn.classList.toggle('active', !!m.open);
     });
+    Shiny.addCustomMessageHandler('wdg-undo-stack', function(m) {
+      var wrap = document.getElementById('wdg-undo-wrap');
+      if (wrap) wrap.hidden = !(m && m.n > 0);
+      var btn = document.getElementById('undo_revert');
+      if (btn && m) btn.textContent = m.n > 1 ? 'Undo revert (' + m.n + ')' : 'Undo revert';
+    });
   });
   $(document).on('click', '.wdg-cfile', function() {
     var p = this.getAttribute('data-path');
@@ -277,6 +285,12 @@ gadget_ui <- function(files, selected, dark = FALSE, three_way = FALSE,
       sel("theirs", "Theirs (right)", "wdg-theirs"),
       htmltools::div(
         class = "wdg-actions",
+        htmltools::tags$span(
+          id = "wdg-undo-wrap",
+          hidden = NA,
+          shiny::actionButton("undo_revert", "Undo revert", class = "btn-outline-secondary",
+                              title = "Restore the last undone change on disk (z)")
+        ),
         changed_btn,
         bslib::input_switch("three", "Three-way", value = three_way),
         shiny::actionButton("save", "Save HTML", class = "btn-outline-secondary",
@@ -346,9 +360,24 @@ gadget_server <- function(repo, theme, start, changed = NULL, open_changed = FAL
     has_checkpoint <- !is.na(git_rev(CHECKPOINT_REF, repo))
     changed_val <- shiny::reactiveVal(changed %||% gadget_changed_files(repo, has_checkpoint))
     drawer_open <- shiny::reactiveVal(isTRUE(open_changed))
+    disk_rev <- shiny::reactiveVal(0L)
+    undo_stack <- shiny::reactiveVal(list())
     cache <- new_cache()
     first <- TRUE
     prefer_checkpoint <- FALSE
+
+    refresh_changed <- function() {
+      has_checkpoint <<- !is.na(git_rev(CHECKPOINT_REF, repo))
+      ch <- gadget_changed_files(repo, has_checkpoint)
+      changed_val(ch)
+      files <- git_files(repo)
+      shown <- sort(unique(c(files[is_supported(files)], ch$files$path, input$file)))
+      shiny::updateSelectizeInput(session, "file",
+                                  choices = file_choices(shown, ch$files, ch$source),
+                                  selected = input$file)
+      shiny::updateActionButton(session, "toggle_changed",
+                                label = sprintf("Changed (%d)", nrow(ch$files)))
+    }
 
     commits <- shiny::reactive({
       shiny::req(input$file)
@@ -483,18 +512,7 @@ gadget_server <- function(repo, theme, start, changed = NULL, open_changed = FAL
                                     selected = if (!is.null(editor_text())) "EDITOR" else "WORKTREE")
       }
     })
-    shiny::observeEvent(input$changed_refresh, {
-      has_checkpoint <<- !is.na(git_rev(CHECKPOINT_REF, repo))
-      ch <- gadget_changed_files(repo, has_checkpoint)
-      changed_val(ch)
-      files <- git_files(repo)
-      shown <- sort(unique(c(files[is_supported(files)], ch$files$path, input$file)))
-      shiny::updateSelectizeInput(session, "file",
-                                  choices = file_choices(shown, ch$files, ch$source),
-                                  selected = input$file)
-      shiny::updateActionButton(session, "toggle_changed",
-                                label = sprintf("Changed (%d)", nrow(ch$files)))
-    })
+    shiny::observeEvent(input$changed_refresh, refresh_changed())
 
     picks <- shiny::debounce(shiny::reactive(list(
       file = input$file, base = input$base, compare = input$compare,
@@ -502,6 +520,7 @@ gadget_server <- function(repo, theme, start, changed = NULL, open_changed = FAL
     )), 150)
 
     payload <- shiny::reactive({
+      disk_rev()
       s <- picks()
       shiny::req(s$file, s$base, s$compare)
       cm <- commits()
@@ -541,6 +560,48 @@ gadget_server <- function(repo, theme, start, changed = NULL, open_changed = FAL
       open_in_editor(file.path(repo, j$path), as.integer(j$line))
     })
     shiny::observeEvent(input$diff_restore, restore_text(input$diff_restore$text))
+    shiny::observeEvent(input$diff_undo_block, {
+      u <- input$diff_undo_block
+      res <- apply_hunk_revert(
+        repo = repo, path = u$path,
+        b_start = u$bStart, b_end = u$bEnd,
+        expected = u$expected, replacement = u$replacement,
+        absent_side = isTRUE(u$absentSide)
+      )
+      if (!isTRUE(res$ok)) {
+        shiny::showNotification(res$message %||% "Could not undo change.", type = "warning")
+        return()
+      }
+      st <- c(undo_stack(), list(list(path = res$path, prev_raw = res$prev_raw, prev_existed = res$prev_existed)))
+      undo_stack(st)
+      session$sendCustomMessage("wdg-undo-stack", list(n = length(st)))
+      disk_rev(disk_rev() + 1L)
+      refresh_changed()
+      msg <- if (isTRUE(u$absentSide)) "Restored file on disk (z to undo)" else "Undid change on disk (z to undo)"
+      session$sendCustomMessage("worddiff-toast", list(id = "diff", message = msg))
+    })
+    do_undo_revert <- function() {
+      st <- undo_stack()
+      if (!length(st)) {
+        session$sendCustomMessage("worddiff-toast", list(id = "diff", message = "Nothing to restore"))
+        return(invisible())
+      }
+      top <- st[[length(st)]]
+      res <- restore_file_snapshot(repo, top$path, top$prev_raw, top$prev_existed)
+      if (!isTRUE(res$ok)) {
+        shiny::showNotification(res$message %||% "Could not restore previous file state.", type = "warning")
+        return(invisible())
+      }
+      st <- st[-length(st)]
+      undo_stack(st)
+      session$sendCustomMessage("wdg-undo-stack", list(n = length(st)))
+      disk_rev(disk_rev() + 1L)
+      refresh_changed()
+      session$sendCustomMessage("worddiff-toast", list(id = "diff", message = "Restored previous file state"))
+      invisible()
+    }
+    shiny::observeEvent(input$undo_revert, do_undo_revert())
+    shiny::observeEvent(input$diff_undo_revert, do_undo_revert())
     shiny::observeEvent(input$diff_meaning_download, {
       res <- tryCatch({ meaning_model_download(quiet = TRUE); NULL },
                       error = function(e) conditionMessage(e))

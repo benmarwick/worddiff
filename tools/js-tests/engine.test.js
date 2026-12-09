@@ -178,3 +178,20 @@ test('large files stay fast', () => {
   checkCoverage(res);
   assert.ok(ms < 2000, 'took ' + ms + ' ms');
 });
+
+test('revertBlock restores one block at a time (modify, insert, delete)', () => {
+  const base = ['line 1', 'line 2', 'line 3', 'line 4', 'line 5', 'line 6'];
+  const side = ['line 1', 'LINE TWO', 'line 3', 'line 4', 'added A', 'added B', 'line 5'];
+  const res = E.compute({ base: base.join('\n'), sides: [side.join('\n')] });
+  assert.strictEqual(res.blocks.length, 3);
+  // Revert block 0 (modify)
+  const r0 = E.revertBlock(res, 0);
+  assert.deepStrictEqual(r0, ['line 1', 'line 2', 'line 3', 'line 4', 'added A', 'added B', 'line 5']);
+  // Revert block 1 (pure insertion)
+  const r1 = E.revertBlock(res, 1);
+  assert.deepStrictEqual(r1, ['line 1', 'LINE TWO', 'line 3', 'line 4', 'line 5']);
+  // Revert block 2 (pure deletion)
+  const r2 = E.revertBlock(res, 2);
+  assert.deepStrictEqual(r2, ['line 1', 'LINE TWO', 'line 3', 'line 4', 'added A', 'added B', 'line 5', 'line 6']);
+  assert.strictEqual(E.revertBlock(res, 99), null);
+});

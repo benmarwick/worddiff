@@ -115,8 +115,9 @@ diff_refs <- function(file, base = NULL, compare = "WORKTREE", theirs = NULL, re
 #' app. The widget reports interactions as inputs named after the output id:
 #' `<id>_pick` (a commit chosen on the history strip), `<id>_swap`,
 #' `<id>_jump` (double-click on a working-tree line), `<id>_restore`,
-#' `<id>_close` and `<id>_meaning_download` (the reader asked for the meaning
-#' model; see [meaning-model]).
+#' `<id>_undo_block` (revert one change on disk), `<id>_undo_revert` (restore
+#' the last undone change), `<id>_close` and `<id>_meaning_download` (the
+#' reader asked for the meaning model; see [meaning-model]).
 #'
 #' @param outputId Output variable to read from.
 #' @param width,height A valid CSS unit.

@@ -581,7 +581,9 @@
         rows.push({ cells: rowCells, region: rIdx, conflict: conflict });
       }
       blocks.push({ row: firstRow, lastRow: rows.length - 1, conflict: conflict,
-                    sides: perSide.map(function (ps) { return ps.has; }) });
+                    sides: perSide.map(function (ps) { return ps.has; }),
+                    aStart: R.S, aEnd: R.E,
+                    bStart: perSide[0].start, bEnd: perSide[0].end });
       p = R.E;
     });
     equalRange(p, nBase);
@@ -596,8 +598,17 @@
     };
   }
 
+  // Return new lines for side 0 with block `bi` reverted back to base.
+  function revertBlock(res, bi) {
+    if (!res || !res.blocks || bi < 0 || bi >= res.blocks.length) return null;
+    var blk = res.blocks[bi], base = res.lines[0], side = res.lines[1];
+    if (!base || !side) return null;
+    return side.slice(0, blk.bStart).concat(base.slice(blk.aStart, blk.aEnd), side.slice(blk.bEnd));
+  }
+
   return {
     compute: compute,
+    revertBlock: revertBlock,
     wordDiff: wordDiff,
     tokenize: tokenize,
     countWords: countWords,

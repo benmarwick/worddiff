@@ -44,7 +44,9 @@ text in the editor). If the file has no uncommitted changes, it shows the
 most recent commit that changed the file instead. During a merge, the
 three-way view starts on the merge stages of a conflicted file.
 
-The viewer only reads from git: it never stages, commits or checks out.
+The viewer never stages, commits or checks out in git. When comparing the
+working tree on disk, each change offers \emph{Keep} (mark reviewed) and \emph{Undo}
+(revert that single change on disk, with one-click restore).
 The R console is busy while it is open; press Esc or \emph{Done} to close it.
 }
 \examples{

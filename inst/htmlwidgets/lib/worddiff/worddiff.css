@@ -114,6 +114,7 @@
 }
 .wd-rmark:hover { opacity: 1; }
 .wd-rmark.is-conf { background: var(--wd-conf); }
+.wd-rmark.is-kept { background: var(--wd-ins-fg); opacity: .38; }
 
 .wd-head {
   position: sticky; top: 0; z-index: 2; display: grid; background: var(--wd-bg);
@@ -184,9 +185,35 @@
 .wd-conflict > .wd-c.k-ins { background: var(--wd-conf-line); }
 .wd-conflict > .wd-n:first-child { box-shadow: inset 3px 0 0 var(--wd-conf); }
 
-/* current change */
+/* current change & per-block keep/undo actions */
+.wd-row.wd-bstart { position: relative; }
 .wd-row.wd-cur > .wd-n:first-child { box-shadow: inset 3px 0 0 var(--wd-accent); color: var(--wd-accent); }
 .wd-conflict.wd-cur > .wd-n:first-child { box-shadow: inset 3px 0 0 var(--wd-accent); }
+.wd-row.wd-kept > .wd-c { opacity: .62; }
+.wd-row.wd-kept:hover > .wd-c, .wd-row.wd-cur.wd-kept > .wd-c { opacity: .88; }
+.wd-bact {
+  position: absolute; top: 1px; right: 6px; z-index: 3; display: flex; gap: 4px;
+  font-family: var(--wd-ui); opacity: 0; pointer-events: none; transition: opacity .12s ease;
+}
+.wd-row.wd-bstart:hover > .wd-bact,
+.wd-row.wd-bstart.wd-hover-blk > .wd-bact,
+.wd-row.wd-bstart.wd-cur > .wd-bact,
+.wd-row.wd-bstart:focus-within > .wd-bact,
+.wd-bact.has-kept { opacity: 1; pointer-events: auto; }
+.wd-bact.has-kept .wd-bundo { display: none; }
+.wd-row.wd-bstart:hover > .wd-bact.has-kept .wd-bundo,
+.wd-row.wd-bstart.wd-hover-blk > .wd-bact.has-kept .wd-bundo,
+.wd-row.wd-bstart.wd-cur > .wd-bact.has-kept .wd-bundo,
+.wd-row.wd-bstart:focus-within > .wd-bact.has-kept .wd-bundo { display: inline-block; }
+.wd-bbtn {
+  font: inherit; font-size: 11px; font-weight: 500; line-height: 1.3; padding: 1px 7px;
+  border-radius: 5px; border: 1px solid var(--wd-border); background: var(--wd-bg);
+  color: var(--wd-fg); cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, .10);
+}
+.wd-bbtn:hover { background: var(--wd-chrome); border-color: var(--wd-accent); }
+.wd-bbtn:focus-visible { outline: 2px solid var(--wd-accent); outline-offset: 1px; }
+.wd-bkeep.is-kept { color: var(--wd-ins-fg); border-color: var(--wd-ins-fg); background: var(--wd-bg); }
+.wd-bundo:hover { color: var(--wd-del-fg); border-color: var(--wd-del-fg); }
 
 /* track changes: reading mode for prose */
 .wd-view-track .wd-rows { font-family: var(--wd-ui); font-size: 14px; line-height: 1.7; }
@@ -234,6 +261,7 @@
 .wd-status b { color: var(--wd-fg); font-weight: 600; }
 .wd-plus { color: var(--wd-ins-fg); }
 .wd-minus { color: var(--wd-del-fg); }
+.wd-kept-stat { color: var(--wd-ins-fg); font-weight: 500; }
 .wd-conf { color: var(--wd-conf); }
 .wd-same { color: var(--wd-fg); }
 .wd-keys { color: var(--wd-faint); }
