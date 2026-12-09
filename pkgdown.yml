@@ -1,0 +1,13 @@
+pandoc: 3.8.3
+pkgdown: 2.2.1
+pkgdown_sha: ~
+articles:
+  articles/diffs-for-prose: diffs-for-prose.html
+  articles/refs-views-keys: refs-views-keys.html
+  articles/review-edits: review-edits.html
+  articles/share-and-embed: share-and-embed.html
+  worddiff: worddiff.html
+last_built: 2026-12-09T21:59Z
+urls:
+  reference: https://benmarwick.github.io/worddiff/reference
+  article: https://benmarwick.github.io/worddiff/articles

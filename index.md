@@ -1,0 +1,136 @@
+# worddiff
+
+See exactly which words changed in a file, between any two points in its
+git history, without leaving RStudio.
+
+![Split view of a Quarto chapter: last commit against the working
+tree](reference/figures/split.png)
+
+Split view of a Quarto chapter: last commit against the working tree
+
+worddiff shows every line of both versions side by side. Changed lines
+are tinted, and the words that changed inside them are highlighted, so a
+one-line paragraph that gained four words shows those four words, not a
+whole red line and a whole green line. It is built for the files R users
+write: `.R`, `.qmd`, `.Rmd`, `.md`, `.yml`, `.bib` and `.tex`, with
+syntax colouring for each.
+
+## Install
+
+``` r
+
+# install.packages("pak")
+pak::pak("benmarwick/worddiff")
+```
+
+You need git on your PATH. worddiff only reads from git: it never
+stages, commits or checks out.
+
+## Use
+
+In RStudio, open a file in a git repository and choose **Addins \> Word
+diff (git)**. The viewer opens on that file, comparing its last commit
+with what is on disk (or with your unsaved edits). Pick any file and any
+two versions from the dropdowns at the top.
+
+From the console:
+
+``` r
+
+library(worddiff)
+word_diff()                                     # the active file
+word_diff("analysis/paper.qmd", three_way = TRUE)
+diff_refs("R/fit.R", base = "HEAD~3")           # a widget, no app
+diff_save(diff_refs("paper.qmd"), "paper-diff.html")   # one file to share
+```
+
+Before you or an AI assistant edit a project, set a checkpoint. It
+snapshots every file without committing anything, so you can review the
+edits afterwards:
+
+``` r
+
+checkpoint()                                    # before the edits
+checkpoint_files()                              # which files changed since
+word_diff("paper.qmd", base = "CHECKPOINT")     # what changed in one of them
+```
+
+In Positron, which has no Addins menu, run
+[`word_diff()`](https://benmarwick.github.io/worddiff/reference/word_diff.md)
+from the console.
+
+### Three views of the same change
+
+- **Split**: both versions side by side, every line aligned.
+- **Unified**: one column, removed lines above added lines.
+- **Track changes**: a reading view for prose, with deletions struck
+  through and insertions underlined, as in a word processor’s review
+  mode.
+
+![Track-changes view](reference/figures/track.png)
+
+Track-changes view
+
+### Three-way
+
+Switch on **Three-way** to compare two versions (yours and a co-author’s
+branch, say) against their common ancestor. Edits that collide are
+marked in amber. During a merge, a conflicted file opens on the merge
+stages.
+
+![Three-way view with two conflicts](reference/figures/three-way.png)
+
+Three-way view with two conflicts
+
+### Meaning checks
+
+A purple badge marks a changed sentence whose meaning may have moved: a
+negation added or dropped, an opposite word (*increase* and *decrease*),
+a reversed comparison sign, a hedge removed (*may*, *suggests*), an
+association turned into a cause, a wider quantifier (*some* to *all*),
+or a changed number. Click a badge to see why, and press `m` to step
+through them. This is meant for checking edits by a co-author or an AI
+assistant.
+
+In the viewer, an optional small model (nli-deberta-v3-xsmall) reads
+each changed pair of sentences both ways and catches rewordings the
+rules miss. It runs on your computer with Transformers.js, so your text
+is never sent anywhere. Download it once (about 120 MB) from the
+viewer’s *Meaning* panel, or with
+[`meaning_model_download()`](https://benmarwick.github.io/worddiff/reference/meaning-model.md).
+Both stages are hints to check, not verdicts.
+
+### Keys
+
+| Key       | Action                                 |
+|-----------|----------------------------------------|
+| `n` / `p` | Next / previous change                 |
+| `m` / `M` | Next / previous meaning check          |
+| `u`       | Split, unified, track changes          |
+| `s`       | Swap the two sides                     |
+| `[` `]`   | Move Base back / forward one commit    |
+| `{` `}`   | Move Compare back / forward one commit |
+| `w`       | Wrap long lines                        |
+| `i`       | Ignore whitespace                      |
+| `c`       | Colour-blind palette (blue and orange) |
+| `d`       | Light, dark or automatic theme         |
+| `?`       | All keys                               |
+| `Esc`     | Close                                  |
+
+Double-click a line in the working-tree pane to jump to it in the
+editor. Hover over removed text to copy it, or restore it at the cursor.
+
+## How it works
+
+R reads file versions from git (`git log --follow`, `git cat-file`) and
+sends the texts to the browser. A small JavaScript engine in the package
+does the rest: a Myers line diff, pairing of rewritten lines by
+similarity, a word diff inside each pair, three-way alignment against
+the common ancestor, sentence-level meaning rules, and syntax colouring.
+There are no third-party JavaScript dependencies and no build step. The
+optional meaning model is downloaded separately, served to the viewer
+from your user cache folder, and run in a background worker.
+
+## Licence
+
+MIT, copyright Ben Marwick.
