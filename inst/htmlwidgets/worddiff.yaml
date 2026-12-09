@@ -1,0 +1,10 @@
+dependencies:
+  - name: worddiff
+    version: 0.1.0
+    src: htmlwidgets/lib/worddiff
+    script:
+      - worddiff-engine.js
+      - worddiff-highlight.js
+      - worddiff-meaning.js
+      - worddiff-view.js
+    stylesheet: worddiff.css

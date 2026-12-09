@@ -1,0 +1,38 @@
+Package: worddiff
+Title: Word-Level Side-by-Side Git Diffs for 'RStudio'
+Version: 0.1.0
+Authors@R:
+    person("Ben", "Marwick", , "benmarwick@gmail.com", role = c("aut", "cre", "cph"))
+Description: An 'RStudio' addin and 'htmlwidget' that shows how a file
+    changed between any two points in its 'git' history: every line of both
+    versions, side by side, with changed words highlighted and syntax
+    colouring for R, 'Quarto', 'R Markdown', 'Markdown', 'YAML', 'BibTeX'
+    and 'LaTeX'. Includes a three-way view (mine, base, theirs) that marks
+    conflicting edits, a track-changes view for prose, checks that flag
+    changed sentences whose meaning may have flipped, and self-contained
+    HTML export for sharing.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Depends:
+    R (>= 4.0.0)
+Imports:
+    bslib (>= 0.5.0),
+    htmltools,
+    htmlwidgets (>= 1.6.0),
+    jsonlite,
+    rstudioapi (>= 0.15.0),
+    shiny (>= 1.7.0),
+    tools,
+    utils
+Suggests:
+    knitr,
+    rmarkdown,
+    testthat (>= 3.0.0),
+    withr (>= 2.5.0)
+VignetteBuilder: knitr
+SystemRequirements: git
+URL: https://benmarwick.github.io/worddiff/, https://github.com/benmarwick/worddiff
+BugReports: https://github.com/benmarwick/worddiff/issues
+Config/testthat/edition: 3
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.3

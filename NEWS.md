@@ -1,0 +1,25 @@
+# worddiff 0.1.0
+
+* First version: an RStudio addin and htmlwidget for word-level, side-by-side
+  diffs of a file between any two points in its git history.
+* Split, unified and track-changes views; three-way view with conflicts marked.
+* Syntax colouring for R, Quarto, R Markdown, Markdown, YAML, BibTeX and LaTeX.
+* History strip, keyboard navigation, copy and restore of removed text,
+  double-click to open a line in the editor, and self-contained HTML export.
+* A *Get started* vignette.
+* With several diffs on one page (a vignette, a Quarto document), keyboard
+  shortcuts act only on the diff last clicked or focused. Each diff is labelled
+  for screen readers.
+* Diffs in knitted documents follow the reader's light or dark setting rather
+  than the IDE theme of whoever knitted them.
+* Meaning checks: changed sentences whose meaning may have flipped, become
+  stronger or weaker, or whose numbers changed are marked with a badge. Rules
+  catch negation, opposite words, comparison signs, hedges and boosters,
+  association against cause, quantifiers and numbers. Press `m` and `M` to
+  step through them; the *Meaning* panel lists them all. `diff_texts()` and
+  `diff_refs()` gain `meaning = TRUE`.
+* An optional entailment model (nli-deberta-v3-xsmall, run in the browser
+  with Transformers.js) reads each changed pair of sentences both ways in the
+  `word_diff()` viewer. `meaning_model_download()`, `meaning_model_status()`,
+  `meaning_model_dir()` and `meaning_model_remove()` manage it. Nothing is
+  downloaded unless you ask, and no text leaves your computer.

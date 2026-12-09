@@ -1,0 +1,138 @@
+# Building what the browser receives.
+
+SPECIAL_REFS <- c("WORKTREE", "INDEX", "EDITOR", ":1", ":2", ":3")
+
+file_ext <- function(path) {
+  m <- regmatches(path, regexpr("\\.([A-Za-z0-9]+)$", path))
+  if (length(m)) substring(m, 2) else ""
+}
+
+#' Language used for syntax colouring, from a file name
+#' @noRd
+detect_lang <- function(path) {
+  base <- basename(path %||% "")
+  if (grepl("^_quarto\\.ya?ml$", base)) return("yaml")
+  if (identical(base, ".Rprofile")) return("r")
+  switch(tolower(file_ext(base)),
+         r = "r", qmd = "quarto", rmd = "quarto",
+         md = , markdown = "markdown",
+         yml = , yaml = "yaml",
+         bib = "bibtex", tex = "latex",
+         py = "python", sh = "bash", sql = "sql", js = "js",
+         "text")
+}
+
+SUPPORTED_EXT <- c("r", "qmd", "rmd", "md", "markdown", "yml", "yaml", "bib", "tex")
+
+is_supported <- function(paths) {
+  tolower(vapply(paths, file_ext, "")) %in% SUPPORTED_EXT
+}
+
+as_text <- function(x) {
+  if (is.null(x)) return(NULL)
+  if (!is.character(x)) stop("Text must be a character vector or NULL.", call. = FALSE)
+  if (length(x) == 1 && is.na(x)) return(x)
+  paste(enc2utf8(x), collapse = "\n")
+}
+
+fmt_day <- function(time) {
+  if (is.null(time) || !length(time) || is.na(time)) return("")
+  t <- as.POSIXct(time, origin = "1970-01-01")
+  this_year <- format(Sys.Date(), "%Y")
+  out <- if (identical(format(t, "%Y"), this_year)) format(t, "%d %b") else format(t, "%d %b %Y")
+  sub("^0", "", out)
+}
+
+commit_label <- function(cm) {
+  if (!nrow(cm)) return(character(0))
+  paste(cm$short, vapply(cm$time, fmt_day, ""), cm$subject, cm$author, sep = " \u00b7 ")
+}
+
+# Path the file had at a ref (renames are followed through the history).
+path_at_ref <- function(ref, file, commits) {
+  if (!is.null(commits) && nrow(commits)) {
+    i <- match(ref, commits$sha)
+    if (!is.na(i)) return(commits$path[i])
+  }
+  file
+}
+
+ref_label <- function(ref, path, file, commits, repo) {
+  special <- switch(ref,
+    WORKTREE = list(label = "Working tree", sublabel = "on disk"),
+    INDEX = list(label = "Staged", sublabel = "git index"),
+    EDITOR = list(label = "Editor", sublabel = "unsaved changes"),
+    ":1" = list(label = "Merge base", sublabel = "stage 1"),
+    ":2" = list(label = "Ours", sublabel = "stage 2, HEAD"),
+    ":3" = list(label = "Theirs", sublabel = "stage 3, MERGE_HEAD"),
+    NULL)
+  if (!is.null(special)) return(special)
+  i <- if (!is.null(commits) && nrow(commits)) match(ref, commits$sha) else NA
+  if (!is.na(i)) {
+    sub <- paste(fmt_day(commits$time[i]), commits$subject[i], commits$author[i], sep = " \u00b7 ")
+    if (!identical(path, file)) sub <- paste0(sub, " \u00b7 as ", path)
+    return(list(label = commits$short[i], sublabel = sub))
+  }
+  d <- git_describe(ref, repo)
+  if (is.null(d)) return(list(label = ref, sublabel = "not found"))
+  is_sha <- grepl("^[0-9a-f]{7,40}$", ref)
+  list(label = if (is_sha) d$short else ref,
+       sublabel = paste(c(if (!is_sha) d$short, fmt_day(d$time), d$subject), collapse = " \u00b7 "))
+}
+
+new_cache <- function() new.env(parent = emptyenv())
+
+# One pane: text, labels and flags for a ref.
+pane_for_ref <- function(ref, file, repo, commits = NULL, editor_text = NULL, cache = NULL) {
+  path <- path_at_ref(ref, file, commits)
+  key <- paste(ref, path, sep = "\r")
+  cacheable <- !is.null(cache) && grepl("^[0-9a-f]{40}$", ref)
+  text <- NULL
+  if (cacheable && exists(key, envir = cache, inherits = FALSE)) {
+    text <- get(key, envir = cache)
+  } else {
+    text <- if (identical(ref, "EDITOR")) editor_text else git_read(ref, path, repo)
+    if (is.null(text) && !is.null(commits) && nrow(commits) && !(ref %in% SPECIAL_REFS)) {
+      for (p in setdiff(unique(commits$path), path)) {          # file renamed since
+        text <- git_read(ref, p, repo)
+        if (!is.null(text)) { path <- p; break }
+      }
+    }
+    if (cacheable) assign(key, text, envir = cache)
+  }
+  lab <- ref_label(ref, path, file, commits, repo)
+  note <- attr(text, "note") %||% (if (length(text) == 1 && is.na(text)) {
+    paste0(attr(text, "reason") %||% "binary", " file, not shown")
+  })
+  if (length(text) == 1 && is.na(text)) text <- NULL
+  if (!is.null(note)) lab$sublabel <- paste(c(lab$sublabel, note), collapse = " \u00b7 ")
+  list(text = if (is.null(text)) NULL else as.character(text),
+       label = lab$label, sublabel = lab$sublabel, ref = ref, path = path,
+       editable = ref %in% c("WORKTREE", "EDITOR"))
+}
+
+history_payload <- function(commits, base, compare) {
+  if (is.null(commits) || !nrow(commits)) return(NULL)
+  rows <- lapply(seq_len(nrow(commits)), function(i) {
+    list(ref = commits$sha[i], short = commits$short[i], date = fmt_day(commits$time[i]),
+         subject = commits$subject[i], author = commits$author[i], lines = commits$lines[i])
+  })
+  list(commits = rows, base = base, compare = compare, worktree = TRUE)
+}
+
+make_payload <- function(mode, panes, filename, lang = NULL, history = NULL, view = NULL,
+                         wrap = NULL, ignore_whitespace = FALSE, theme = NULL,
+                         toolbar = TRUE, meaning = TRUE, model = NULL) {
+  x <- list(
+    mode = mode,
+    filename = filename,
+    lang = lang %||% detect_lang(filename),
+    panes = panes,
+    history = history,
+    options = list(view = view, wrap = wrap, ignoreWhitespace = isTRUE(ignore_whitespace),
+                   theme = theme %||% default_theme(), toolbar = toolbar,
+                   meaning = !isFALSE(meaning))
+  )
+  x$meaning <- model
+  x
+}

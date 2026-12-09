@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>worddiff meaning harness</title>
+<link rel="stylesheet" href="lib/worddiff.css">
+<style>html, body { margin: 0; height: 100%; } #wd { height: 100vh; }</style>
+</head>
+<body>
+<div id="wd"></div>
+<script src="lib/worddiff-engine.js"></script>
+<script src="lib/worddiff-highlight.js"></script>
+<script src="lib/worddiff-meaning.js"></script>
+<script src="lib/worddiff-view.js"></script>
+<script>
+  // ?model=stub (default), stub-bad, none, absent; &shiny=1 for the Download flow
+  var q = new URLSearchParams(location.search);
+  var mode = q.get('model') || 'stub';
+  var before = [
+    '---', 'title: Rent caps', '---', '',
+    '# Results', '',
+    'Rents did not fall after the cap. Turnover rose in most districts.',
+    '',
+    'The policy reduced displacement. Survey responses were broadly positive.',
+    'Landlords complied with the rules.',
+    '',
+    '```{r}', 'x <- not_a_sentence()', '```', '',
+    'The sample had 1,024 households from 12 districts [@smith2019].',
+    'This line stays the same.'
+  ].join('\n');
+  var after = [
+    '---', 'title: Rent caps', '---', '',
+    '# Results', '',
+    'Rents fell after the cap. Turnover climbed in most districts.',
+    '',
+    'The policy may have reduced displacement. Survey responses were overwhelmingly favourable and unanimous.',
+    'Landlords ignored the rules.',
+    '',
+    '```{r}', 'x <- a_sentence()', '```', '',
+    'The sample had 1,042 households from 12 districts [@smith2019].',
+    'This line stays the same.'
+  ].join('\n');
+  var payload = {
+    mode: 'two', filename: 'chapter.qmd',
+    panes: [{ text: before, label: 'HEAD' }, { text: after, label: 'Working tree' }],
+    options: { theme: q.get('theme') || 'light', view: q.get('view') || 'split', wrap: true }
+  };
+  if (mode === 'stub' || mode === 'stub-bad') payload.meaning = { status: 'ready', base: mode + '/', size: 'about 120 MB' };
+  if (mode === 'absent') payload.meaning = { status: 'absent', base: 'stub/', size: 'about 120 MB' };
+  window.__emits = [];
+  try { localStorage.clear(); } catch (e) {}
+  window.handle = Worddiff.render(document.getElementById('wd'), payload, {
+    shiny: q.get('shiny') === '1',
+    emit: function (name, value) { window.__emits.push([name, value]); }
+  });
+</script>
+</body>
+</html>

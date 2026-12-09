@@ -1,0 +1,9 @@
+Name: Word diff (git)
+Description: Side-by-side, word-level diff of the active file between two points in its git history.
+Binding: word_diff_addin
+Interactive: true
+
+Name: Word diff, three-way (git)
+Description: Compare two versions of the active file against their common ancestor, with conflicts marked.
+Binding: word_diff_three_way_addin
+Interactive: true
