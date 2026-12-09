@@ -36,17 +36,19 @@ or use one of worddiff’s pseudo-refs:
 
 ## File types and syntax colouring
 
-| Extensions | Highlighter | Meaning rules | Risk flags |
-|----|----|:--:|:--:|
-| `.qmd`, `.Rmd` | Quarto / R Markdown | Yes | Citations, cross-refs, code chunks |
-| `.md`, `.markdown` | Markdown | Yes | Citations, cross-refs, code chunks |
-| `.tex` | LaTeX | Yes | Citations, cross-refs |
+| Extensions | Highlighter / view | Meaning rules | Document helpers & risk flags |
+|----|----|:--:|----|
+| `.qmd`, `.Rmd` | Quarto / R Markdown | Yes | Prose word count, section outline, full 11-kind risk suite |
+| `.md`, `.markdown` | Markdown | Yes | Prose word count, section outline, full 11-kind risk suite |
+| `.tex` | LaTeX | Yes | Prose word count, section outline, citations, cross-refs, equations |
 | `.R`, `.Rprofile` | R | Comments only | — |
 | `.yml`, `.yaml`, `_quarto.yml` | YAML | — | — |
 | `.bib` | BibTeX | — | — |
+| `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg` | Visual image diff | — | Side by side & Swipe slider |
+| `.docx` | Markdown (via pandoc, if installed) | Yes | Converted via temporary folder on the fly |
 | `.py`, `.sh`, `.sql`, `.js`, other | Language / plain text | Plain text only | — |
 
-## Views and badges
+## Views, navigation and viewer controls
 
 - **Split**: both versions side by side with aligned rows.
 - **Unified**: single column with removed lines stacked above added
@@ -55,12 +57,24 @@ or use one of worddiff’s pseudo-refs:
   through, insertions underlined).
 - **Three-way**: Mine (left), Base (middle), Theirs (right), with
   colliding edits highlighted in amber.
+- **Section outline (`o`)**: clickable heading strip across the top of
+  `.qmd`, `.Rmd`, `.md` and `.tex` diffs showing change counts and
+  high-risk badges per section.
 - **Moved blocks**: relocated paragraphs/blocks tinted teal with
   clickable *Moved to / Moved from line N* links.
+- **History strip tooltips**: hovering or focusing any commit dot on the
+  history strip immediately displays its short SHA, date, author, AI
+  badge and commit subject; click to pick Base (Shift/Alt-click for
+  Compare) or drag the B and C handles.
 - **AI commit badges**: commits authored or co-authored by AI assistants
   (Claude, Copilot, Cursor, Codex, Aider, Gemini, Devin, or
   `Generated-By:` trailers) show a purple badge in dropdowns, pane
   headers and the history strip.
+- **Full screen & Pop out**: in
+  [`word_diff()`](https://benmarwick.github.io/worddiff/reference/word_diff.md),
+  **Full screen** expands the viewer to fill the display (useful in
+  narrow IDE panes), and **Pop out** opens the live session in a
+  resizable web browser window.
 
 ## Meaning checks and risk flags
 
@@ -76,11 +90,24 @@ or use one of worddiff’s pseudo-refs:
 
 ### Risk flags
 
+In the **Risks** panel, use the **All / High only** filter to focus on
+high-severity items first. Equation chips open a rendered Before/After
+preview modal, and figure chips open an inline Side by side / Swipe
+image preview when local image versions are available.
+
 | Kind | High severity (`!`) | Check (`⚠`) |
 |----|----|----|
 | **Citation** | Added key missing from `.bib` | Valid citation added, or citation removed |
-| **Cross-reference** | Broken `@fig-`/`@tbl-`/`@sec-`/`\ref{}` target, or removed label still referenced | Cross-reference retargeted to another existing label |
+| **Cross-reference** | Broken `@fig-`/`@tbl-`/`@sec-`/`@eq-`/`\ref{}` target, or removed label still referenced | Cross-reference retargeted to another existing label |
 | **Code chunk** | Execution option changed (`eval`, `cache`, `error`, `include`, `freeze`) | Code lines inside an executable chunk modified |
+| **Inline code** | Inline executable expression (`` `r …` ``) removed or replaced with a hardcoded number | Inline executable expression edited |
+| **YAML header** | Execution or bibliography setting changed (`execute`, `eval`, `freeze`, `cache`, `error`, `bibliography`, `csl`, `engine`, `filters`) | Other YAML front-matter metadata edited |
+| **Equation** | Sign or relation operator changed in inline or display math | Equation edited (clickable rendered preview) |
+| **Table** | Markdown pipe-table header row or column count changed | Pipe-table cell values edited (counts numeric edits) |
+| **Figure** | Referenced local image file missing on disk | Image path changed or caption/alt text edited (clickable inline image preview) |
+| **Footnote** | Undefined `[^id]` reference, or removed definition still referenced | — |
+| **Callout** | — | Quarto `.callout-*` block added, removed or type changed |
+| **Shortcode** | `{{< include >}}` or `{{< embed >}}` shortcode changed | Other Quarto `{{< ... >}}` shortcode edited |
 
 ## Keyboard shortcuts
 
@@ -88,11 +115,13 @@ or use one of worddiff’s pseudo-refs:
 |----|----|
 | `n` / `j` | Next change (skips hidden cosmetic changes) |
 | `p` / `k` | Previous change |
+| `Alt+Down` / `Alt+Up` | Next / previous changed file (in [`word_diff()`](https://benmarwick.github.io/worddiff/reference/word_diff.md)) |
 | `a` | Keep (mark reviewed) or unmark the current change |
 | `x` | Undo the current change on disk (when comparing `WORKTREE` in [`word_diff()`](https://benmarwick.github.io/worddiff/reference/word_diff.md)) |
 | `z` | Restore the last undone change on disk (`Undo revert`) |
 | `m` / `M` | Next / previous meaning check |
 | `r` / `R` | Next / previous risk flag |
+| `o` | Show or hide the section outline strip |
 | `f` | Hide or show cosmetic changes |
 | `u` | Cycle Split, Unified and Track changes |
 | `s` | Swap Base and Compare |
@@ -103,8 +132,31 @@ or use one of worddiff’s pseudo-refs:
 | `c` | Toggle colour-blind palette (blue and orange) |
 | `d` | Cycle light, dark and automatic theme |
 | `?` | Show keyboard shortcuts |
-| `Esc` | Close an open popover/panel, or close the viewer |
+| `Esc` | Close an open popover/panel, exit full screen, or close the viewer |
 
 Double-click any line in an editable working-tree pane to jump directly
 to that line in your editor. Hover over removed text on the left pane to
 **Copy** or **Restore** it at the cursor.
+
+## Positron keyboard shortcut
+
+In RStudio, bind **Word diff (git)**, **Word diff (three-way)** or **Set
+a worddiff checkpoint** via *Tools \> Modify Keyboard Shortcuts*. In
+Positron (which has no Addins menu), open the Command Palette, run
+**Preferences: Open Keyboard Shortcuts (JSON)**, and add an entry to
+`keybindings.json`:
+
+``` json
+[
+  {
+    "key": "ctrl+alt+d",
+    "command": "workbench.action.executeCode.console",
+    "when": "editorTextFocus",
+    "args": {
+      "langId": "r",
+      "code": "worddiff::word_diff()",
+      "focus": false
+    }
+  }
+]
+```

@@ -96,12 +96,14 @@ your own. It takes about ten minutes.</p>
 <div class="section level2">
 <h2 id="before-you-start">Before you start<a class="anchor" aria-label="anchor" href="#before-you-start"></a>
 </h2>
-<p>You need git. In RStudio you can use the addin; in Positron, or
-anywhere else, call <code><a href="../reference/word_diff.html">word_diff()</a></code> from the console. Check
-that R can find git:</p>
+<p>You need git. In RStudio you can use the addin; in Positron (where
+<code><a href="../reference/word_diff.html">word_diff()</a></code> opens automatically in the Viewer pane), call
+<code><a href="../reference/word_diff.html">word_diff()</a></code> from the console or bind it to a keyboard
+shortcut in Positron’s <code>keybindings.json</code>. Check that R can
+find git:</p>
 <div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Sys.which.html" class="external-link">Sys.which</a></span><span class="op">(</span><span class="st">"git"</span><span class="op">)</span></span></code></pre></div>
-<p>If the result is empty, install git from <a href="https://git-scm.com" class="external-link uri">https://git-scm.com</a> and
+<p>If the result is empty, install git from <a href="https://git-scm.com/" class="external-link uri">https://git-scm.com/</a> and
 restart R.</p>
 </div>
 <div class="section level2">
@@ -137,8 +139,8 @@ it without touching your own work, the next chunk builds a small
 throwaway repository in a temporary folder and commits the two drafts.
 With your own files you skip this step.</p>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">repo</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir</a></span><span class="op">(</span><span class="op">)</span>, <span class="st">"worddiff-demo"</span><span class="op">)</span></span>
-<span><span class="fu"><a href="https://rdrr.io/r/base/files2.html" class="external-link">dir.create</a></span><span class="op">(</span><span class="va">repo</span>, showWarnings <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
+<code class="sourceCode R"><span><span class="va">repo</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempfile</a></span><span class="op">(</span><span class="st">"worddiff-demo-"</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/files2.html" class="external-link">dir.create</a></span><span class="op">(</span><span class="va">repo</span>, showWarnings <span class="op">=</span> <span class="cn">FALSE</span>, recursive <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
 <span><span class="va">git</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">...</span><span class="op">)</span> <span class="op">{</span></span>
 <span>  <span class="fu"><a href="https://rdrr.io/r/base/system2.html" class="external-link">system2</a></span><span class="op">(</span><span class="st">"git"</span>, <span class="fu"><a href="https://rdrr.io/r/base/shQuote.html" class="external-link">shQuote</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"-C"</span>, <span class="va">repo</span>, <span class="st">"-c"</span>, <span class="st">"user.name=Demo"</span>,</span>
 <span>                           <span class="st">"-c"</span>, <span class="st">"user.email=demo@example.org"</span>, <span class="va">...</span><span class="op">)</span><span class="op">)</span>,</span>
@@ -156,19 +158,26 @@ and <code>HEAD~1</code> is the one before it:</p>
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/diff_refs.html">diff_refs</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="va">repo</span>, <span class="st">"chapter.qmd"</span><span class="op">)</span>, base <span class="op">=</span> <span class="st">"HEAD~1"</span>, compare <span class="op">=</span> <span class="st">"HEAD"</span>,</span>
 <span>          height <span class="op">=</span> <span class="fl">300</span><span class="op">)</span></span></code></pre></div>
 <div id="htmlwidget-e5c8c404fe174e4c81bd" style="width:100%;height:300px;" class="worddiff html-widget"></div>
-<script type="application/json" data-for="htmlwidget-e5c8c404fe174e4c81bd">{"x":{"mode":"two","filename":"chapter.qmd","lang":"quarto","panes":[{"text":"We sampled 40 sites in 2019.\n\nDensity declines with elevation.\n","label":"HEAD~1","sublabel":"9fbfe58 · 9 Dec · First draft","ref":"HEAD~1","path":"chapter.qmd","editable":false},{"text":"We sampled 42 sites in 2019 and 2020.\n\nDensity declines with elevation and slope.\n","label":"HEAD","sublabel":"0ac464f · 9 Dec · Add 2020 season","ref":"HEAD","path":"chapter.qmd","editable":false}],"history":null,"options":{"view":null,"wrap":null,"ignoreWhitespace":false,"theme":"auto","toolbar":true,"meaning":true}},"evals":[],"jsHooks":[]}</script><p><code>base</code> is shown on the left and <code>compare</code> on
+<script type="application/json" data-for="htmlwidget-e5c8c404fe174e4c81bd">{"x":{"mode":"two","filename":"chapter.qmd","lang":"quarto","panes":[{"text":"We sampled 40 sites in 2019.\n\nDensity declines with elevation.\n","label":"HEAD~1","sublabel":"b08da0d · 9 Dec · First draft","ref":"HEAD~1","path":"chapter.qmd","editable":false},{"text":"We sampled 42 sites in 2019 and 2020.\n\nDensity declines with elevation and slope.\n","label":"HEAD","sublabel":"678d5c7 · 9 Dec · Add 2020 season","ref":"HEAD","path":"chapter.qmd","editable":false}],"history":null,"options":{"view":null,"wrap":null,"ignoreWhitespace":false,"theme":"auto","toolbar":true,"meaning":true}},"evals":[],"jsHooks":[]}</script><p><code>base</code> is shown on the left and <code>compare</code> on
 the right. Each can be a commit, a branch or a tag, or
 <code>"WORKTREE"</code> for the file as it is on disk now, which is the
 default for <code>compare</code>.</p>
 </div>
 <div class="section level2">
-<h2 id="the-viewer-in-rstudio">The viewer in RStudio<a class="anchor" aria-label="anchor" href="#the-viewer-in-rstudio"></a>
+<h2 id="the-viewer-in-rstudio-and-positron">The viewer in RStudio and Positron<a class="anchor" aria-label="anchor" href="#the-viewer-in-rstudio-and-positron"></a>
 </h2>
 <p>Day to day you don’t need to name versions at all. Open a file that
 is in a git repository, then choose <strong>Addins &gt; Word diff
-(git)</strong>, or run:</p>
+(git)</strong> in RStudio, or run:</p>
 <div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/word_diff.html">word_diff</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
+<p>In RStudio the viewer opens in a large dialog; in Positron it opens
+in the Viewer pane (use <strong>Full screen</strong> or <strong>Pop
+out</strong> whenever you want more room). Positron users can also bind
+<code><a href="../reference/word_diff.html">worddiff::word_diff()</a></code> to a key in
+<code>keybindings.json</code> via
+<code>workbench.action.executeCode.console</code> (see <em>Refs, views
+and keys</em>).</p>
 <div class="float">
 <img src="figures/viewer.png" style="width:100.0%" alt="The worddiff viewer comparing a Quarto chapter’s commit from 9 November with the working tree. A history strip runs across the top with markers B and C. In the two panes below, a changed sentence about sampled sites is tinted, and the added words “stratified by elevation band” are highlighted in green."><div class="figcaption">The worddiff viewer comparing a Quarto chapter’s
 commit from 9 November with the working tree. A history strip runs
@@ -178,15 +187,45 @@ by elevation band” are highlighted in green.</div>
 </div>
 <p>The viewer opens on the file in your active editor tab and compares
 its last commit with what is on disk. Use the dropdowns at the top to
-pick any file and any two versions, or drag the B and C markers along
-the history strip to move through the file’s commits. Double-click a
-line on the working-tree side to jump to it in the editor. Press Esc, or
-click <strong>Done</strong>, to close the viewer; the R console is busy
-while it is open.</p>
+pick any file and any two versions, hover over commit dots on the
+history strip for instant commit details, or drag the B and C markers to
+move through the file’s commits. Double-click a line on the working-tree
+side to jump to it in the editor. Press Esc, or click
+<strong>Done</strong>, to close the viewer; the R console is busy while
+it is open.</p>
 <p>The viewer never stages, commits or checks out in git. When comparing
 the working tree, each change offers <strong>Keep</strong>
 (<code>a</code>) and <strong>Undo</strong> (<code>x</code>), with
 one-click restore (<code>z</code>).</p>
+</div>
+<div class="section level2">
+<h2 id="quarto-outline-prose-word-count-and-risk-flags">Quarto outline, prose word count and risk flags<a class="anchor" aria-label="anchor" href="#quarto-outline-prose-word-count-and-risk-flags"></a>
+</h2>
+<p>When you diff a <code>.qmd</code>, <code>.Rmd</code>,
+<code>.md</code> or <code>.tex</code> manuscript, worddiff adds three
+document-aware aids automatically:</p>
+<ul>
+<li>
+<strong>Prose word count</strong>: the status bar reports prose-only
+word counts and deltas, ignoring YAML headers, code chunks, inline code
+and HTML comments.</li>
+<li>
+<strong>Section outline (<code>o</code>)</strong>: a clickable strip
+of document headings across the top shows how many changes and high-risk
+flags sit in each section.</li>
+<li>
+<strong>Risk flags (<code>r</code> / <code>R</code>)</strong>:
+inline chips and the <strong>Risks</strong> panel flag missing citations
+against <code>.bib</code> files, broken cross-references, executable
+code-chunk edits, inline <code>`r …`</code> expressions replaced with
+hardcoded values, YAML execution/bibliography changes, equation sign
+flips (with a rendered preview modal), pipe-table edits, missing or
+updated figures, and broken footnotes, callouts or shortcodes.</li>
+</ul>
+<p>Changed figure files (<code>.png</code>, <code>.jpg</code>,
+<code>.jpeg</code>, <code>.gif</code>, <code>.webp</code>,
+<code>.svg</code>) open in a <strong>Side by side</strong> or
+<strong>Swipe</strong> visual diff.</p>
 </div>
 <div class="section level2">
 <h2 id="read-a-change-three-ways">Read a change three ways<a class="anchor" aria-label="anchor" href="#read-a-change-three-ways"></a>
@@ -250,22 +289,22 @@ same.</p>
 <li>
 <a href="https://benmarwick.github.io/worddiff/articles/review-edits.html">Review
 AI and co-author edits</a>: set a checkpoint, step through changed
-files, keep or undo per change, catch
-citation/cross-reference/code-chunk risks, export a review record, and
-compare co-author branches in the three-way view.</li>
+files, keep or undo per change, use the full Quarto risk suite and
+visual image diffs, export a review record, and compare co-author
+branches in the three-way view.</li>
 <li>
 <a href="https://benmarwick.github.io/worddiff/articles/share-and-embed.html">Share
-and embed diffs</a>: save standalone HTML files and embed diffs in
-Quarto documents and Shiny apps.</li>
+and embed diffs</a>: save standalone offline HTML files and embed diffs
+in Quarto documents and Shiny apps.</li>
 <li>
 <a href="https://benmarwick.github.io/worddiff/articles/refs-views-keys.html">Refs,
-views and keys</a>: every way to name a version, every flag and every
-keyboard shortcut.</li>
+views and keys</a>: every way to name a version, every risk flag,
+Positron keybindings and every keyboard shortcut.</li>
 <li>
 <a href="https://benmarwick.github.io/worddiff/articles/diffs-for-prose.html">Diffs
-for prose</a>: why line diffs fail for writing, and how worddiff pairs
-rewritten sentences, detects moved text and runs local meaning
-checks.</li>
+for prose</a>: why line diffs fail for writing, prose-only word counts,
+rendered math previews, moved text and local meaning checks (including
+optional WebGPU).</li>
 </ul>
 </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

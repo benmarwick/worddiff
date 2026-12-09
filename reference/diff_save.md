@@ -37,4 +37,5 @@ diff_save(x, file, title = NULL)
 ``` r
 out <- tempfile(fileext = ".html")
 diff_save(diff_texts("a b c", "a B c"), out)
+unlink(out)
 ```

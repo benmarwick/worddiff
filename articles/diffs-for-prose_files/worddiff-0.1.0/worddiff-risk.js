@@ -22,7 +22,7 @@
     execute: 1, eval: 1, freeze: 1, cache: 1, error: 1,
     bibliography: 1, csl: 1, engine: 1, filters: 1
   };
-  var MATH_ENV_RE = /\\begin\{(equation|align|gather|eqnarray)(\*?)\}/;
+  var MATH_ENV_RE = /\\begin\{(equation|align|gather|multline|eqnarray)(\*?)\}/;
   var PIPE_ROW_RE = /^\s*\|.*\|\s*$/;
   var PIPE_SEP_RE = /^\s*\|[\s:|-]+\|\s*$/;
   var CALLOUT_RE = /^\s*:{3,}\s*\{\s*\.callout-([a-z]+)/i;
@@ -154,6 +154,50 @@
     }
   }
 
+  function stripHtmlComments(line, state) {
+    var out = '', i = 0, n = line.length, sawComment = false;
+    while (i < n) {
+      if (state.inComment) {
+        sawComment = true;
+        var end = line.indexOf('-->', i);
+        if (end < 0) return { text: out, allComment: !out.trim() };
+        state.inComment = false;
+        out += ' ';
+        i = end + 3;
+        continue;
+      }
+      var ch = line.charAt(i);
+      if (ch === '`') {
+        var ticks = 1;
+        while (i + ticks < n && line.charAt(i + ticks) === '`') ticks++;
+        var delim = line.slice(i, i + ticks);
+        var close = line.indexOf(delim, i + ticks);
+        if (close >= 0) {
+          out += line.slice(i, close + ticks);
+          i = close + ticks;
+          continue;
+        }
+        out += delim;
+        i += ticks;
+        continue;
+      }
+      if (ch === '<' && line.slice(i, i + 4) === '<!--') {
+        sawComment = true;
+        var cEnd = line.indexOf('-->', i + 4);
+        if (cEnd < 0) {
+          state.inComment = true;
+          return { text: out, allComment: !out.trim() };
+        }
+        out += ' ';
+        i = cEnd + 3;
+        continue;
+      }
+      out += ch;
+      i++;
+    }
+    return { text: out, allComment: sawComment && !out.trim() };
+  }
+
   /* Scan all lines of a document to classify prose vs chunks and collect
      all defined labels, cross-references, YAML keys, multiline math and footnotes. */
   function scanDoc(lines, lang) {
@@ -161,6 +205,7 @@
     var chunks = new Array(lines.length);
     var yamlKeys = new Array(lines.length);
     var mathBlocks = new Array(lines.length);
+    var cleanLines = lines.slice();
     var labels = Object.create(null);
     var lineLabels = [];
     var allXrefs = Object.create(null);
@@ -169,6 +214,7 @@
     var lineFootnoteDefs = [];
     var lineFootnoteRefs = [];
     var mathState = { cur: null };
+    var commentState = { inComment: false };
     var i, line, m;
 
     for (i = 0; i < lines.length; i++) {
@@ -179,7 +225,7 @@
     }
 
     if (lang === 'quarto' || lang === 'markdown') {
-      var inYaml = false, yamlStack = [], fence = null, curChunk = null;
+      var inYaml = false, yamlStack = [], blockScalarIndent = -1, fence = null, curChunk = null;
       for (i = 0; i < lines.length; i++) {
         line = lines[i];
         if (i === 0 && /^---\s*$/.test(line)) {
@@ -190,35 +236,52 @@
           if (/^(---|\.\.\.)\s*$/.test(line)) {
             inYaml = false;
             yamlStack = [];
-          } else if (!/^\s*(?:#.*)?$/.test(line)) {
-            var km = /^(\s*)([A-Za-z0-9_.-]+)\s*:/.exec(line);
-            if (km) {
-              var indent = km[1].length;
-              var key = km[2];
-              while (yamlStack.length && yamlStack[yamlStack.length - 1].indent >= indent) {
-                yamlStack.pop();
+            blockScalarIndent = -1;
+          } else {
+            if (blockScalarIndent >= 0) {
+              if (/^\s*$/.test(line)) {
+                if (yamlStack.length) yamlKeys[i] = yamlStack.map(function (e) { return e.key; }).join('.');
+                continue;
               }
-              yamlStack.push({ indent: indent, key: key });
-              yamlKeys[i] = yamlStack.map(function (e) { return e.key; }).join('.');
-            } else {
-              var lm = /^(\s*)(-)?/.exec(line);
-              var lIndent = lm ? lm[1].length : 0;
-              var isList = !!(lm && lm[2]);
-              while (yamlStack.length && (isList
-                ? yamlStack[yamlStack.length - 1].indent > lIndent
-                : yamlStack[yamlStack.length - 1].indent >= lIndent)) {
-                yamlStack.pop();
+              var bsLead = /^(\s*)/.exec(line)[1].length;
+              if (bsLead > blockScalarIndent) {
+                if (yamlStack.length) yamlKeys[i] = yamlStack.map(function (e) { return e.key; }).join('.');
+                continue;
               }
-              if (yamlStack.length) {
+              blockScalarIndent = -1;
+            }
+            if (!/^\s*(?:#.*)?$/.test(line)) {
+              var km = /^(\s*)([A-Za-z0-9_.-]+)\s*:(.*)$/.exec(line);
+              if (km) {
+                var indent = km[1].length;
+                var key = km[2];
+                while (yamlStack.length && yamlStack[yamlStack.length - 1].indent >= indent) {
+                  yamlStack.pop();
+                }
+                yamlStack.push({ indent: indent, key: key });
                 yamlKeys[i] = yamlStack.map(function (e) { return e.key; }).join('.');
+                if (/^\s*[|>][+-]?\d*(?:\s+#.*)?$/.test(km[3])) {
+                  blockScalarIndent = indent;
+                }
+              } else {
+                var lm = /^(\s*)(-)?/.exec(line);
+                var lIndent = lm ? lm[1].length : 0;
+                var isList = !!(lm && lm[2]);
+                while (yamlStack.length && (isList
+                  ? yamlStack[yamlStack.length - 1].indent > lIndent
+                  : yamlStack[yamlStack.length - 1].indent >= lIndent)) {
+                  yamlStack.pop();
+                }
+                if (yamlStack.length) {
+                  yamlKeys[i] = yamlStack.map(function (e) { return e.key; }).join('.');
+                }
               }
             }
           }
           continue;
         }
         if (fence) {
-          var closeRe = new RegExp('^\\s*' + fence.ch + '{' + fence.len + ',}\\s*$');
-          if (closeRe.test(line)) {
+          if (fence.closeRe.test(line)) {
             kinds[i] = curChunk ? 'chunk-close' : 'fence';
             chunks[i] = curChunk;
             fence = null; curChunk = null;
@@ -243,22 +306,31 @@
           }
           continue;
         }
-        m = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
-        if (m) {
-          fence = { ch: m[1].charAt(0), len: m[1].length };
-          curChunk = parseChunkHeader(m[2] || '');
-          kinds[i] = curChunk ? 'chunk-open' : 'fence';
-          chunks[i] = curChunk;
-          if (curChunk && curChunk.label) {
-            labels[curChunk.label] = true;
-            lineLabels[i].push(curChunk.label);
+        if (!commentState.inComment) {
+          m = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+          if (m && !(m[1].charAt(0) === '`' && m[2].indexOf('`') >= 0)) {
+            var fch = m[1].charAt(0), flen = m[1].length;
+            fence = { ch: fch, len: flen, closeRe: new RegExp('^\\s*' + fch + '{' + flen + ',}\\s*$') };
+            curChunk = parseChunkHeader(m[2] || '');
+            kinds[i] = curChunk ? 'chunk-open' : 'fence';
+            chunks[i] = curChunk;
+            if (curChunk && curChunk.label) {
+              labels[curChunk.label] = true;
+              lineLabels[i].push(curChunk.label);
+            }
+            continue;
           }
+        }
+        var hc = stripHtmlComments(line, commentState);
+        cleanLines[i] = hc.text;
+        if (hc.allComment) {
+          kinds[i] = 'comment';
           continue;
         }
         kinds[i] = 'prose';
-        stepMultilineMath(mathState, line, i, mathBlocks, lang);
+        stepMultilineMath(mathState, hc.text, i, mathBlocks, lang);
         // Collect Pandoc/Quarto {#id} labels and LaTeX \label{...}
-        var cleanLine = stripInlineCode(line);
+        var cleanLine = stripInlineCode(hc.text);
         var idRe = /\{[^{}]*#([A-Za-z0-9_:.+-]+)/g;
         while ((m = idRe.exec(cleanLine)) !== null) {
           labels[m[1]] = true;
@@ -281,6 +353,7 @@
       }
       return {
         kinds: kinds, chunks: chunks, yamlKeys: yamlKeys, mathBlocks: mathBlocks,
+        cleanLines: cleanLines,
         labels: labels, lineLabels: lineLabels, allXrefs: allXrefs,
         footnoteDefs: footnoteDefs, allFootnoteRefs: allFootnoteRefs,
         lineFootnoteDefs: lineFootnoteDefs, lineFootnoteRefs: lineFootnoteRefs
@@ -315,6 +388,7 @@
       }
       return {
         kinds: kinds, chunks: chunks, yamlKeys: yamlKeys, mathBlocks: mathBlocks,
+        cleanLines: cleanLines,
         labels: labels, lineLabels: lineLabels, allXrefs: allXrefs,
         footnoteDefs: footnoteDefs, allFootnoteRefs: allFootnoteRefs,
         lineFootnoteDefs: lineFootnoteDefs, lineFootnoteRefs: lineFootnoteRefs
@@ -471,8 +545,8 @@
       idx = j + 2;
     }
 
-    // 2. Single-line \begin{equation|align|gather|eqnarray}...\end{...}
-    var envRe = /\\begin\{(equation|align|gather|eqnarray)(\*?)\}([^\n]*?)\\end\{\1\2\}/g;
+    // 2. Single-line \begin{equation|align|gather|multline|eqnarray}...\end{...}
+    var envRe = /\\begin\{(equation|align|gather|multline|eqnarray)(\*?)\}([^\n]*?)\\end\{\1\2\}/g;
     while ((m = envRe.exec(work)) !== null) {
       inner = m[3].trim();
       if (inner) hits.push({ index: m.index, tex: inner });
@@ -510,12 +584,13 @@
       idx = j + 2;
     }
 
-    // 5. Inline $...$ (ignoring escaped \$ and currency amounts like $50 or $50 - $60)
+    // 5. Inline $...$ (ignoring escaped \$ and currency amounts like $50, $50M, or $50 - $60)
     idx = 0;
     while (idx < work.length) {
       idx = work.indexOf('$', idx);
       if (idx < 0) break;
-      if (isEscaped(work, idx) || work.charAt(idx + 1) === '$') { idx++; continue; }
+      if (isEscaped(work, idx)) { idx++; continue; }
+      if (work.charAt(idx + 1) === '$') { idx += 2; continue; }
       j = idx + 1;
       var closed = -1;
       while (j < work.length) {
@@ -530,9 +605,9 @@
       inner = work.slice(idx + 1, closed);
       var trimmed = inner.trim();
       var looksCurrency = !trimmed ||
-        /^\s*\d+(?:[.,]\d+)?\s*$/.test(inner) ||
-        /^\s*\d+(?:[.,]\d+)?-\s*$/.test(inner) ||
-        (/^\s*\d+(?:[.,]\d+)?(?:\s|$|[,.;:)])/.test(inner) &&
+        /^\s*\d+(?:[.,]\d+)?[kKmMbBtT]?\s*$/.test(inner) ||
+        /^\s*\d+(?:[.,]\d+)?[kKmMbBtT]?-\s*$/.test(inner) ||
+        (/^\s*\d+(?:[.,]\d+)?[kKmMbBtT]?(?:\s|$|[,.;:)])/.test(inner) &&
           (/\s$/.test(inner) || !/[=<>\\^_+\-*\/{}]/.test(inner)));
       if (looksCurrency) {
         idx++;
@@ -577,16 +652,22 @@
         }
         continue;
       }
-      var lm = extractLineMath(lines[i], lang);
+      var lm = extractLineMath(doc.cleanLines ? doc.cleanLines[i] : lines[i], lang);
       if (lm.length) out = out.concat(lm);
     }
     return out;
   }
 
+  function isPipeRow(line) {
+    if (!PIPE_ROW_RE.test(line)) return false;
+    var trimmed = line.trim();
+    return trimmed.length >= 2 && !isEscaped(trimmed, trimmed.length - 1);
+  }
+
   function parsePipeRow(line) {
     var trimmed = line.trim();
     if (trimmed.charAt(0) === '|') trimmed = trimmed.slice(1);
-    if (trimmed.length && trimmed.charAt(trimmed.length - 1) === '|') {
+    if (trimmed.length && trimmed.charAt(trimmed.length - 1) === '|' && !isEscaped(trimmed, trimmed.length - 1)) {
       trimmed = trimmed.slice(0, trimmed.length - 1);
     }
     var cells = [], cur = '';
@@ -603,25 +684,27 @@
   }
 
   function collectTableRows(lines, doc, from, to) {
+    var src = doc.cleanLines || lines;
     var rows = [];
     for (var i = from; i < to; i++) {
-      if (doc.kinds[i] !== 'prose') continue;
-      if (!PIPE_ROW_RE.test(lines[i]) || PIPE_SEP_RE.test(lines[i])) continue;
-      var isHeader = (i + 1 < lines.length && doc.kinds[i + 1] === 'prose' && PIPE_SEP_RE.test(lines[i + 1]));
-      rows.push({ cells: parsePipeRow(lines[i]), isHeader: isHeader });
+      if (doc.kinds[i] !== 'prose' || doc.mathBlocks[i]) continue;
+      if (!isPipeRow(src[i]) || PIPE_SEP_RE.test(src[i])) continue;
+      var isHeader = (i + 1 < src.length && doc.kinds[i + 1] === 'prose' && !doc.mathBlocks[i + 1] && PIPE_SEP_RE.test(src[i + 1]));
+      rows.push({ cells: parsePipeRow(src[i]), isHeader: isHeader });
     }
     return rows;
   }
 
   function adjacentTableCols(lines, doc, from, to) {
+    var src = doc.cleanLines || lines;
     var idx;
     for (idx = from - 1; idx >= 0; idx--) {
-      if (doc.kinds[idx] !== 'prose' || !PIPE_ROW_RE.test(lines[idx])) break;
-      if (!PIPE_SEP_RE.test(lines[idx])) return parsePipeRow(lines[idx]).length;
+      if (doc.kinds[idx] !== 'prose' || doc.mathBlocks[idx] || !isPipeRow(src[idx])) break;
+      if (!PIPE_SEP_RE.test(src[idx])) return parsePipeRow(src[idx]).length;
     }
-    for (idx = to; idx < lines.length; idx++) {
-      if (doc.kinds[idx] !== 'prose' || !PIPE_ROW_RE.test(lines[idx])) break;
-      if (!PIPE_SEP_RE.test(lines[idx])) return parsePipeRow(lines[idx]).length;
+    for (idx = to; idx < src.length; idx++) {
+      if (doc.kinds[idx] !== 'prose' || doc.mathBlocks[idx] || !isPipeRow(src[idx])) break;
+      if (!PIPE_SEP_RE.test(src[idx])) return parsePipeRow(src[idx]).length;
     }
     return -1;
   }
@@ -631,10 +714,11 @@
   }
 
   function extractImages(lines, doc, from, to) {
+    var src = doc.cleanLines || lines;
     var imgs = [], m;
     for (var i = from; i < to; i++) {
       if (doc.kinds[i] !== 'prose') continue;
-      var clean = stripInlineCode(lines[i]);
+      var clean = stripInlineCode(src[i]);
       var re = /!\[([^\]]*)\]\(([^)\s]+)(?:[^)]*)\)/g;
       while ((m = re.exec(clean)) !== null) {
         imgs.push({ alt: m[1], path: m[2] });
@@ -644,20 +728,22 @@
   }
 
   function extractCallouts(lines, doc, from, to) {
+    var src = doc.cleanLines || lines;
     var out = [], m;
     for (var i = from; i < to; i++) {
       if (doc.kinds[i] !== 'prose') continue;
-      m = CALLOUT_RE.exec(lines[i]);
+      m = CALLOUT_RE.exec(src[i]);
       if (m) out.push(m[1].toLowerCase());
     }
     return out;
   }
 
   function extractShortcodes(lines, doc, from, to) {
+    var src = doc.cleanLines || lines;
     var out = [], m;
     for (var i = from; i < to; i++) {
       if (doc.kinds[i] !== 'prose') continue;
-      var clean = stripInlineCode(lines[i]);
+      var clean = stripInlineCode(src[i]);
       var re = /\{\{<\s*([a-zA-Z0-9_-]+)([^>]*?)>\}\}/g;
       while ((m = re.exec(clean)) !== null) {
         out.push({ name: m[1].toLowerCase(), raw: m[0].replace(/\s+/g, ' ').trim() });
@@ -667,10 +753,11 @@
   }
 
   function collectRange(lines, doc, from, to, lang) {
+    var src = doc.cleanLines || lines;
     var cites = [], xrefs = [], lbls = [], fnDefs = [], fnRefs = [];
     for (var i = from; i < to; i++) {
       if (doc.kinds[i] === 'prose') {
-        var r = extractLineRefs(lines[i], lang);
+        var r = extractLineRefs(src[i], lang);
         cites = cites.concat(r.cites);
         xrefs = xrefs.concat(r.xrefs);
       }
@@ -709,6 +796,58 @@
       missingImgSet[p] = true;
       missingImgSet[normImgPath(p)] = true;
     });
+
+    var previewsMap = (assets && assets.previews && typeof assets.previews === 'object') ? assets.previews : null;
+    var previewNormMap = Object.create(null);
+    if (previewsMap) {
+      Object.keys(previewsMap).forEach(function (k) {
+        if (previewsMap[k]) previewNormMap[normImgPath(k)] = previewsMap[k];
+      });
+    }
+    function lookupPreview(p) {
+      if (!previewsMap || !p) return null;
+      if (previewsMap[p]) return previewsMap[p];
+      var np = normImgPath(p);
+      return previewNormMap[np] || null;
+    }
+    function buildFigureMeta(oldPath, newPath) {
+      var oldP = oldPath || null;
+      var newP = newPath || null;
+      var prevOld = lookupPreview(oldP);
+      var prevNew = lookupPreview(newP);
+      var oldSrc = null, newSrc = null, oldBytes = null, newBytes = null;
+      if (oldP && newP && normImgPath(oldP) === normImgPath(newP)) {
+        var pv = prevNew || prevOld;
+        if (pv) {
+          oldSrc = pv.base || null;
+          oldBytes = pv.baseBytes || null;
+          newSrc = pv.compare || null;
+          newBytes = pv.compareBytes || null;
+        }
+      } else {
+        if (prevOld) {
+          oldSrc = prevOld.base || prevOld.compare || null;
+          oldBytes = prevOld.base ? (prevOld.baseBytes || null) : (prevOld.compareBytes || null);
+        }
+        if (prevNew) {
+          newSrc = prevNew.compare || prevNew.base || null;
+          newBytes = prevNew.compare ? (prevNew.compareBytes || null) : (prevNew.baseBytes || null);
+        }
+        if (!oldSrc && prevNew && prevNew.base && !oldP) {
+          oldSrc = prevNew.base;
+          oldBytes = prevNew.baseBytes || null;
+        }
+      }
+      if (!oldSrc && !newSrc) return null;
+      return {
+        oldPath: oldP,
+        newPath: newP,
+        oldSrc: oldSrc,
+        newSrc: newSrc,
+        oldBytes: oldBytes,
+        newBytes: newBytes
+      };
+    }
 
     var items = [], byBlock = Object.create(null);
     function push(bi, row, line, kind, severity, title, detail, extra) {
@@ -823,15 +962,16 @@
       // 4. Inline executable code guard (Quarto / Markdown)
       if (lang === 'quarto' || lang === 'markdown') {
         var oldInline = [], newInline = [], oldNums = [], newNums = [], li;
+        var oldSrc = oldDoc.cleanLines || baseLines, newSrc = newDoc.cleanLines || sideLines;
         for (li = blk.aStart; li < blk.aEnd; li++) {
           if (oldDoc.kinds[li] !== 'prose') continue;
-          oldInline = oldInline.concat(extractInlineExec(baseLines[li]));
-          oldNums = oldNums.concat(extractNumbers(baseLines[li]));
+          oldInline = oldInline.concat(extractInlineExec(oldSrc[li]));
+          oldNums = oldNums.concat(extractNumbers(oldSrc[li]));
         }
         for (li = blk.bStart; li < blk.bEnd; li++) {
           if (newDoc.kinds[li] !== 'prose') continue;
-          newInline = newInline.concat(extractInlineExec(sideLines[li]));
-          newNums = newNums.concat(extractNumbers(sideLines[li]));
+          newInline = newInline.concat(extractInlineExec(newSrc[li]));
+          newNums = newNums.concat(extractNumbers(newSrc[li]));
         }
         var removedInline = uniqueList(multisetDiff(oldInline, newInline));
         var addedInline = uniqueList(multisetDiff(newInline, oldInline));
@@ -973,6 +1113,9 @@
         var oldImgs = extractImages(baseLines, oldDoc, blk.aStart, blk.aEnd);
         var newImgs = extractImages(sideLines, newDoc, blk.bStart, blk.bEnd);
         if (oldImgs.length || newImgs.length) {
+          var oldPaths = oldImgs.map(function (img) { return img.path; });
+          var newPaths = newImgs.map(function (img) { return img.path; });
+          var removedPaths = setDiff(oldPaths, setOf(newPaths));
           var missingFound = [], missingSeen = Object.create(null);
           newImgs.forEach(function (img) {
             if ((missingImgSet[img.path] || missingImgSet[normImgPath(img.path)]) && !missingSeen[img.path]) {
@@ -981,20 +1124,25 @@
             }
           });
           if (missingFound.length) {
-            missingFound.forEach(function (p) {
+            missingFound.forEach(function (p, mi) {
+              var oldCand = removedPaths[mi] || removedPaths[0] || null;
+              var missFig = buildFigureMeta(oldCand, p);
               push(bi, blk.row, lineNum, 'figure', 'high',
                 'Missing image file: ' + p,
-                'Image path not found on disk');
+                'Image path not found on disk',
+                missFig ? { figure: missFig } : null);
             });
           } else {
-            var oldPaths = oldImgs.map(function (img) { return img.path; });
-            var newPaths = newImgs.map(function (img) { return img.path; });
             if (!arraysEqual(oldPaths, newPaths)) {
               var changedPaths = setDiff(newPaths, setOf(oldPaths));
               var showPath = changedPaths.length ? changedPaths[0] : (newPaths[0] || oldPaths[0]);
+              var oldRefPath = removedPaths.length ? removedPaths[0] : (oldPaths[0] || null);
+              var newRefPath = changedPaths.length ? changedPaths[0] : (newPaths[0] || null);
+              var chgFig = buildFigureMeta(oldRefPath, newRefPath);
               push(bi, blk.row, lineNum, 'figure', 'warn',
                 'Figure image changed: ' + showPath,
-                'Verify updated figure file');
+                'Verify updated figure file',
+                chgFig ? { figure: chgFig } : null);
             } else {
               var oldAlts = oldImgs.map(function (img) { return img.alt; });
               var newAlts = newImgs.map(function (img) { return img.alt; });
@@ -1003,9 +1151,24 @@
                 for (var ci = 0; ci < newImgs.length; ci++) {
                   if (oldAlts[ci] !== newAlts[ci]) { capPath = newPaths[ci]; break; }
                 }
+                var capFig = buildFigureMeta(capPath, capPath);
                 push(bi, blk.row, lineNum, 'figure', 'warn',
                   'Figure caption/alt text edited',
-                  capPath);
+                  capPath,
+                  capFig ? { figure: capFig } : null);
+              } else if (previewsMap) {
+                uniqueList(newPaths).forEach(function (up) {
+                  var pv = lookupPreview(up);
+                  if (pv && pv.base && pv.compare && pv.base !== pv.compare) {
+                    var updFig = buildFigureMeta(up, up);
+                    if (updFig) {
+                      push(bi, blk.row, lineNum, 'figure', 'warn',
+                        'Figure image updated: ' + up,
+                        'Image file changed between versions',
+                        { figure: updFig });
+                    }
+                  }
+                });
               }
             }
           }

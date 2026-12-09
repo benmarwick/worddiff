@@ -57,6 +57,19 @@
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.1.0" id="worddiff-010">worddiff 0.1.0<a class="anchor" aria-label="anchor" href="#worddiff-010"></a></h2>
 <ul><li>
+<strong>Usability polish &amp; large-document hardening</strong>:
+<ul><li>
+<strong>Inline figure visual diff modal</strong>: clicking a figure risk chip (or <em>Compare image</em> in the Risks panel) inside a <code>.qmd</code>/<code>.Rmd</code>/<code>.md</code> diff opens the interactive Side-by-side / Swipe image comparator directly without leaving the manuscript.</li>
+<li>
+<strong>Risks panel severity filter</strong>: toggle between <em>All</em> and <em>High only</em> in the Risks panel header (updating <code>r</code>/<code>R</code> stepping to match).</li>
+<li>
+<strong>Changed-file keyboard navigation</strong>: step through changed files in <code><a href="../reference/word_diff.html">word_diff()</a></code> with <code>Alt+Down</code> and <code>Alt+Up</code>.</li>
+<li>
+<strong>Optional <code>.docx</code> diffing</strong>: when <code>pandoc</code> is installed, <code>.docx</code> Word manuscripts are converted in <code><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir()</a></code> and diffed word-by-word side by side (falling back cleanly if <code>pandoc</code> is absent).</li>
+<li>
+<strong>Large-manuscript performance &amp; edge-case hardening</strong>: 2,000-line Quarto manuscripts diff and analyse in ~20 ms (up to 15x faster on large moved blocks and 6x faster on huge hunks), with fixes for Quarto <code>$$ {#eq-id}</code> blocks, YAML block scalars, nested fenced divs, HTML comments, currency suffixes, and deeply nested math.</li>
+</ul></li>
+<li>
 <strong>Quarto &amp; academic document diff suite</strong>:
 <ul><li>
 <strong>Prose-only word count &amp; net delta</strong> in the status bar (e.g., <code>Prose: 45 → 50 (+5)</code>), excluding YAML front matter, fenced code chunks, comments, and markup.</li>

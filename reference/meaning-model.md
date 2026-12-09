@@ -84,8 +84,8 @@ downloaded to your computer, not distributed with worddiff.
 ``` r
 meaning_model_status()$ready
 #> [1] FALSE
-if (FALSE) { # \dontrun{
-meaning_model_download()
-word_diff("paper.qmd")
-} # }
+if (interactive()) {
+  meaning_model_download()
+  word_diff("paper.qmd")
+}
 ```

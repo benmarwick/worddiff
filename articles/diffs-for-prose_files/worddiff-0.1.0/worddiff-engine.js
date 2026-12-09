@@ -44,8 +44,30 @@
   function myersCore(a, b, a0, a1, b0, b1) {
     var N = a1 - a0, M = b1 - b0;
     if (N === 0 || M === 0) return replaceAll(a0, a1, b0, b1);
-    var max = N + M, off = max + 1;
-    var v = new Int32Array(2 * max + 3);
+    if (Math.abs(N - M) > MAX_EDIT_DISTANCE) return replaceAll(a0, a1, b0, b1);
+    // Fast lower bound: if minimum possible edit distance exceeds MAX_EDIT_DISTANCE,
+    // bail out before allocating trace arrays.
+    if (N + M > MAX_EDIT_DISTANCE) {
+      var counts = new Map(), common = 0, ci, cv;
+      if (N <= M) {
+        for (ci = a0; ci < a1; ci++) counts.set(a[ci], (counts.get(a[ci]) || 0) + 1);
+        for (ci = b0; ci < b1; ci++) {
+          cv = counts.get(b[ci]);
+          if (cv) { common++; counts.set(b[ci], cv - 1); }
+        }
+      } else {
+        for (ci = b0; ci < b1; ci++) counts.set(b[ci], (counts.get(b[ci]) || 0) + 1);
+        for (ci = a0; ci < a1; ci++) {
+          cv = counts.get(a[ci]);
+          if (cv) { common++; counts.set(a[ci], cv - 1); }
+        }
+      }
+      if (N + M - 2 * common > MAX_EDIT_DISTANCE) return replaceAll(a0, a1, b0, b1);
+    }
+    var max = N + M;
+    var maxD = max < MAX_EDIT_DISTANCE ? max : MAX_EDIT_DISTANCE;
+    var off = maxD + 1;
+    var v = new Int32Array(2 * maxD + 3);
     var trace = [];
     var d, k, x, y, found = -1;
     for (d = 0; d <= max; d++) {
@@ -193,24 +215,22 @@
     // order del before ins inside each change run
     segs = normaliseRuns(segs);
     // semantic cleanup: a tiny equality wedged between changes becomes a change
-    var changed = true;
-    while (changed) {
-      changed = false;
-      for (i = 1; i < segs.length - 1; i++) {
-        var s = segs[i];
-        if (s.t !== 'eq') continue;
-        if (s.toks.length > 1 || s.toks[0].a.t.length > 3) continue;
-        var before = segs[i - 1].t !== 'eq', after = segs[i + 1].t !== 'eq';
-        if (!(before && after)) continue;
-        // only when the neighbouring changes are substantial on both sides
-        var dels = [], inss = [];
-        s.toks.forEach(function (k) { dels.push({ a: k.a }); inss.push({ b: k.b }); });
-        segs.splice(i, 1, { t: 'del', toks: dels }, { t: 'ins', toks: inss });
-        segs = normaliseRuns(segs);
-        changed = true;
-        break;
+    // Single linear pass (segments are already normalised, so every interior eq
+    // has non-eq neighbours on both sides).
+    var cleaned = [], needsNorm = false;
+    for (i = 0; i < segs.length; i++) {
+      var s = segs[i];
+      if (i > 0 && i < segs.length - 1 &&
+          s.t === 'eq' && s.toks.length === 1 && s.toks[0].a.t.length <= 3 &&
+          segs[i - 1].t !== 'eq' && segs[i + 1].t !== 'eq') {
+        cleaned.push({ t: 'del', toks: [{ a: s.toks[0].a }] });
+        cleaned.push({ t: 'ins', toks: [{ b: s.toks[0].b }] });
+        needsNorm = true;
+      } else {
+        cleaned.push(s);
       }
     }
+    if (needsNorm) segs = normaliseRuns(cleaned);
 
     // similarity
     var eqNon = 0, nonA = 0, nonB = 0;
@@ -263,19 +283,23 @@
     };
   }
 
+  function appendAll(dst, src) {
+    for (var j = 0; j < src.length; j++) dst.push(src[j]);
+  }
+
   // Within each maximal run of non-equal segments, put all deletions first.
   function normaliseRuns(segs) {
     var out = [], i = 0;
     while (i < segs.length) {
       if (segs[i].t === 'eq') {
         var last = out[out.length - 1];
-        if (last && last.t === 'eq') last.toks = last.toks.concat(segs[i].toks);
+        if (last && last.t === 'eq') appendAll(last.toks, segs[i].toks);
         else out.push({ t: 'eq', toks: segs[i].toks.slice() });
         i++; continue;
       }
       var dels = [], inss = [];
       while (i < segs.length && segs[i].t !== 'eq') {
-        if (segs[i].t === 'del') dels = dels.concat(segs[i].toks); else inss = inss.concat(segs[i].toks);
+        if (segs[i].t === 'del') appendAll(dels, segs[i].toks); else appendAll(inss, segs[i].toks);
         i++;
       }
       if (dels.length) out.push({ t: 'del', toks: dels });
@@ -318,23 +342,69 @@
   /* ------------------------------------------------------------------ */
 
   function pairLines(aToks, bToks) {
-    var m = aToks.length, n = bToks.length, rows = [], i, j;
+    var m = aToks.length, n = bToks.length, rows = [], i, j, k;
     if (m === 0 || n === 0 || m * n > MAX_PAIR_CELLS) {
-      var k = Math.max(m, n);
-      for (i = 0; i < k; i++) rows.push([i < m ? i : null, i < n ? i : null, i < m && i < n]);
+      var lim = Math.max(m, n);
+      for (i = 0; i < lim; i++) rows.push([i < m ? i : null, i < n ? i : null, i < m && i < n]);
       return rows;
     }
+    // Pre-encode non-space tokens to compact integer IDs so the DP loop avoids
+    // allocating a Map on every (i, j) cell.
+    var tokId = new Map(), nextId = 0;
+    function encodeTokens(toks) {
+      var ids = [], ti, t, v;
+      for (ti = 0; ti < toks.length; ti++) {
+        if (toks[ti].sp) continue;
+        t = toks[ti].t;
+        v = tokId.get(t);
+        if (v === undefined) { v = nextId++; tokId.set(t, v); }
+        ids.push(v);
+      }
+      return ids;
+    }
+    var aEnc = new Array(m), bEnc = new Array(n);
+    for (i = 0; i < m; i++) aEnc[i] = encodeTokens(aToks[i]);
+    for (j = 0; j < n; j++) bEnc[j] = encodeTokens(bToks[j]);
+
+    var counts = new Int32Array(nextId);
+    var used = new Int32Array(nextId);
+    var stamp = new Int32Array(nextId);
+    var curStamp = 0;
+
     // DP maximising total similarity of matched pairs, order preserved
     var S = [], T = [];
     for (i = 0; i <= m; i++) { S.push(new Float64Array(n + 1)); T.push(new Int8Array(n + 1)); }
     for (i = 1; i <= m; i++) {
+      var ai = aEnc[i - 1], na = ai.length;
+      for (k = 0; k < na; k++) counts[ai[k]]++;
       for (j = 1; j <= n; j++) {
         var best = S[i - 1][j], tr = 1;
         if (S[i][j - 1] > best) { best = S[i][j - 1]; tr = 2; }
-        var sim = lineSim(aToks[i - 1], bToks[j - 1]);
+        var bj = bEnc[j - 1], nb = bj.length, sim;
+        if (na === 0 && nb === 0) {
+          sim = 1;
+        } else if (na === 0 || nb === 0 || 2 * (na < nb ? na : nb) < MIN_PAIR_SIM * (na + nb)) {
+          sim = 0;
+        } else {
+          curStamp++;
+          var common = 0, id, c, u;
+          for (k = 0; k < nb; k++) {
+            id = bj[k];
+            c = counts[id];
+            if (c === 0) continue;
+            u = stamp[id] === curStamp ? used[id] : 0;
+            if (u < c) {
+              common++;
+              stamp[id] = curStamp;
+              used[id] = u + 1;
+            }
+          }
+          sim = 2 * common / (na + nb);
+        }
         if (sim >= MIN_PAIR_SIM && S[i - 1][j - 1] + sim > best) { best = S[i - 1][j - 1] + sim; tr = 3; }
         S[i][j] = best; T[i][j] = tr;
       }
+      for (k = 0; k < na; k++) counts[ai[k]] = 0;
     }
     var matches = [];
     i = m; j = n;
@@ -379,13 +449,41 @@
   /* Alignment: base against one or two sides                            */
   /* ------------------------------------------------------------------ */
 
-  function sumDelta(hunks, pred) {
-    var d = 0;
+  function buildHunkPrefix(hunks) {
+    var pref = new Int32Array(hunks.length + 1);
     for (var i = 0; i < hunks.length; i++) {
       var h = hunks[i];
-      if (pred(h)) d += (h.bE - h.bS) - (h.aE - h.aS);
+      pref[i + 1] = pref[i] + (h.bE - h.bS) - (h.aE - h.aS);
     }
-    return d;
+    return pref;
+  }
+
+  // Binary search over strictly ordered non-overlapping hunks.
+  function deltaEndLE(hunks, pref, pos) {
+    var lo = 0, hi = hunks.length;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (hunks[mid].aE <= pos) lo = mid + 1; else hi = mid;
+    }
+    return pref[lo];
+  }
+
+  function deltaEndLT(hunks, pref, pos) {
+    var lo = 0, hi = hunks.length;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (hunks[mid].aE < pos) lo = mid + 1; else hi = mid;
+    }
+    return pref[lo];
+  }
+
+  function deltaStartLE(hunks, pref, pos) {
+    var lo = 0, hi = hunks.length;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (hunks[mid].aS <= pos) lo = mid + 1; else hi = mid;
+    }
+    return pref[lo];
   }
 
   /*
@@ -443,6 +541,7 @@
       return out;
     }
     var sideHunks = sideIds.map(function (ids2) { return mergeAcrossBlanks(hunksFromOps(myers(baseIds, ids2))); });
+    var sidePrefs = sideHunks.map(buildHunkPrefix);
 
     // merge hunk ranges into regions (closed-interval intersection on base)
     var all = [];
@@ -462,21 +561,12 @@
     var rows = [], blocks = [];
     var nBase = baseLines.length;
 
-    function equalRow(i) {
-      var cells = [{ line: i, kind: 'equal' }];
-      for (var s = 0; s < nSides; s++) {
-        var off = sumDelta(sideHunks[s], function (h) { return h.aE <= i; });
-        cells.push({ line: i + off, kind: 'equal' });
-      }
-      rows.push({ cells: cells, region: -1 });
-    }
-
-    // Equal stretches can be long; compute offsets incrementally.
+    // Equal stretches can be long; compute offsets via O(log H) prefix sums.
     function equalRange(from, to) {
       if (from >= to) return;
       var offs = [];
       for (var s = 0; s < nSides; s++) {
-        offs.push(sumDelta(sideHunks[s], function (h) { return h.aE <= from; }));
+        offs.push(deltaEndLE(sideHunks[s], sidePrefs[s], from));
       }
       for (var i = from; i < to; i++) {
         var cells = [{ line: i, kind: 'equal' }];
@@ -496,26 +586,35 @@
       var perSide = [];
       for (var s = 0; s < nSides; s++) {
         var has = R.items.some(function (it) { return it.s === s; });
-        var start = R.S + sumDelta(sideHunks[s], function (h) { return h.aE < R.S; });
-        var end = R.E + sumDelta(sideHunks[s], function (h) { return h.aS <= R.E; });
+        var start = R.S + deltaEndLT(sideHunks[s], sidePrefs[s], R.S);
+        var end = R.E + deltaStartLE(sideHunks[s], sidePrefs[s], R.E);
         var at = new Array(L).fill(null), pre = [];
         for (var k = 0; k <= L; k++) pre.push([]);
         if (!has) {
           for (k = 0; k < L; k++) at[k] = { line: start + k, paired: true };
         } else {
           stats[s].blocks++;
-          var aT = [], bT = [];
-          for (k = 0; k < L; k++) aT.push(toks(-1, R.S + k));
-          for (k = start; k < end; k++) bT.push(toks(s, k));
-          var pr = pairLines(aT, bT), nextBase = 0;
-          // rows without a base line attach before the next base line
-          pr.forEach(function (row) {
-            if (row[0] === null) pre[nextBase].push(start + row[1]);
-            else {
-              at[row[0]] = row[1] === null ? null : { line: start + row[1], paired: row[2] };
-              nextBase = row[0] + 1;
+          var M2 = end - start;
+          if (L === 0 || M2 === 0 || L * M2 > MAX_PAIR_CELLS) {
+            var lim2 = L > M2 ? L : M2;
+            for (k = 0; k < lim2; k++) {
+              if (k >= L) pre[L].push(start + k);
+              else at[k] = k < M2 ? { line: start + k, paired: true } : null;
             }
-          });
+          } else {
+            var aT = [], bT = [];
+            for (k = 0; k < L; k++) aT.push(toks(-1, R.S + k));
+            for (k = start; k < end; k++) bT.push(toks(s, k));
+            var pr = pairLines(aT, bT), nextBase = 0;
+            // rows without a base line attach before the next base line
+            pr.forEach(function (row) {
+              if (row[0] === null) pre[nextBase].push(start + row[1]);
+              else {
+                at[row[0]] = row[1] === null ? null : { line: start + row[1], paired: row[2] };
+                nextBase = row[0] + 1;
+              }
+            });
+          }
         }
         perSide.push({ has: has, start: start, end: end, at: at, pre: pre });
       }
@@ -567,8 +666,9 @@
             return;
           }
           anyDiff = true;
-          var wd = wordDiff(bLine, sLine, maxLen);
-          if (!a.paired) wd = { aMarks: [], bMarks: [], segs: [{ t: 'del', text: bLine }, { t: 'ins', text: sLine }], whole: true, addedWords: countWords(sLine), removedWords: countWords(bLine) };
+          var wd = a.paired
+            ? wordDiff(bLine, sLine, maxLen)
+            : { aMarks: [], bMarks: [], segs: [{ t: 'del', text: bLine }, { t: 'ins', text: sLine }], whole: true, addedWords: countWords(sLine), removedWords: countWords(bLine) };
           stats[si].added += wd.addedWords; stats[si].removed += wd.removedWords;
           stats[si].addedLines++; stats[si].removedLines++;
           bmarks.push(wd.aMarks);
@@ -633,6 +733,8 @@
     return null;
   }
 
+  var MAX_MOVE_COMPS = 25000;     // cap fuzzy move comparisons on huge diffs
+
   // Pair deleted and inserted line runs in different blocks whose normalized
   // content moved to another location in the file (exact or >= 0.85 similarity).
   function detectMoves(baseLines, sideLines, blocks, rows) {
@@ -652,35 +754,108 @@
         }
       }
       var dt = normWs(dLines), it = normWs(iLines);
-      if (dt.length >= 20) dels.push({ bi: bi, blk: blk, text: dt, toks: tokenize(dt), line: dFirst + 1 });
-      if (it.length >= 20) inss.push({ bi: bi, blk: blk, text: it, toks: tokenize(it), line: iFirst + 1 });
+      if (dt.length >= 20) dels.push({ bi: bi, blk: blk, text: dt, line: dFirst + 1 });
+      if (it.length >= 20) inss.push({ bi: bi, blk: blk, text: it, line: iFirst + 1 });
     });
     if (!dels.length || !inss.length) return;
 
-    var pairs = [];
-    dels.forEach(function (d) {
-      inss.forEach(function (ins) {
-        if (d.bi === ins.bi) return;
-        if (d.text === ins.text) {
-          pairs.push({ d: d, ins: ins, sim: 1, exact: true });
-          return;
-        }
-        var maxL = Math.max(d.text.length, ins.text.length);
-        var minL = Math.min(d.text.length, ins.text.length);
-        if (minL / maxL < 0.75) return;
-        var sim = lineSim(d.toks, ins.toks);
-        if (sim >= 0.85) pairs.push({ d: d, ins: ins, sim: sim, exact: false });
-      });
-    });
-    pairs.sort(function (x, y) { return (y.sim - x.sim) || (x.d.bi - y.d.bi); });
-
     var usedD = Object.create(null), usedI = Object.create(null), moveId = 0;
+
+    // 1. Exact matches in O(D + I) via hash map (preserves lowest bi priority).
+    var insByText = new Map(), i, j;
+    for (i = 0; i < inss.length; i++) {
+      var list = insByText.get(inss[i].text);
+      if (!list) { list = []; insByText.set(inss[i].text, list); }
+      list.push(inss[i]);
+    }
+    for (i = 0; i < dels.length; i++) {
+      var d = dels[i];
+      var cands = insByText.get(d.text);
+      if (!cands) continue;
+      for (j = 0; j < cands.length; j++) {
+        var cand = cands[j];
+        if (cand.bi === d.bi || usedI[cand.bi]) continue;
+        usedD[d.bi] = true; usedI[cand.bi] = true;
+        moveId++;
+        d.blk.move = { id: moveId, role: 'from', peer: cand.bi, peerLine: cand.line, exact: true };
+        cand.blk.move = { id: moveId, role: 'to', peer: d.bi, peerLine: d.line, exact: true };
+        break;
+      }
+    }
+
+    // 2. Fuzzy matches (>= 0.85 Dice) on remaining unmatched entries using length
+    // windowing, integer-encoded tokens, and a hard comparison budget.
+    var remD = [], remI = [];
+    for (i = 0; i < dels.length; i++) if (!usedD[dels[i].bi]) remD.push(dels[i]);
+    for (i = 0; i < inss.length; i++) if (!usedI[inss[i].bi]) remI.push(inss[i]);
+    if (!remD.length || !remI.length) return;
+
+    remI.sort(function (x, y) { return x.text.length - y.text.length || x.bi - y.bi; });
+    var tokId = new Map(), nextId = 0;
+    function encodeStr(s) {
+      var toks = tokenize(s), ids = [], ti, t, v;
+      for (ti = 0; ti < toks.length; ti++) {
+        if (toks[ti].sp) continue;
+        t = toks[ti].t;
+        v = tokId.get(t);
+        if (v === undefined) { v = nextId++; tokId.set(t, v); }
+        ids.push(v);
+      }
+      return ids;
+    }
+    for (i = 0; i < remD.length; i++) remD[i].ids = encodeStr(remD[i].text);
+    for (i = 0; i < remI.length; i++) remI[i].ids = encodeStr(remI[i].text);
+
+    var counts = new Int32Array(nextId);
+    var used = new Int32Array(nextId);
+    var stamp = new Int32Array(nextId);
+    var curStamp = 0, comps = 0, pairs = [];
+
+    for (i = 0; i < remD.length && comps < MAX_MOVE_COMPS; i++) {
+      var dm = remD[i], dLen = dm.text.length;
+      var loLen = dLen * 0.75, hiLen = dLen / 0.75;
+      // Binary search first remI with length >= loLen
+      var lo = 0, hi = remI.length;
+      while (lo < hi) {
+        var mid = (lo + hi) >> 1;
+        if (remI[mid].text.length < loLen) lo = mid + 1; else hi = mid;
+      }
+      if (lo >= remI.length || remI[lo].text.length > hiLen) continue;
+      var dIds = dm.ids, na = dIds.length, k;
+      if (na === 0) continue;
+      for (k = 0; k < na; k++) counts[dIds[k]]++;
+      for (j = lo; j < remI.length && remI[j].text.length <= hiLen; j++) {
+        var im = remI[j];
+        if (dm.bi === im.bi) continue;
+        var iIds = im.ids, nb = iIds.length;
+        if (nb === 0 || 2 * (na < nb ? na : nb) < 0.85 * (na + nb)) continue;
+        if (++comps > MAX_MOVE_COMPS) break;
+        curStamp++;
+        var common = 0, id, c, u;
+        for (k = 0; k < nb; k++) {
+          id = iIds[k];
+          c = counts[id];
+          if (c === 0) continue;
+          u = stamp[id] === curStamp ? used[id] : 0;
+          if (u < c) {
+            common++;
+            stamp[id] = curStamp;
+            used[id] = u + 1;
+          }
+        }
+        var sim = 2 * common / (na + nb);
+        if (sim >= 0.85) pairs.push({ d: dm, ins: im, sim: sim, exact: false });
+      }
+      for (k = 0; k < na; k++) counts[dIds[k]] = 0;
+    }
+
+    pairs.sort(function (x, y) { return (y.sim - x.sim) || (x.d.bi - y.d.bi) || (x.ins.bi - y.ins.bi); });
     pairs.forEach(function (p) {
       if (usedD[p.d.bi] || usedI[p.ins.bi]) return;
       usedD[p.d.bi] = true; usedI[p.ins.bi] = true;
       moveId++;
-      p.d.blk.move = { id: moveId, role: 'from', peer: p.ins.bi, peerLine: p.ins.line, exact: p.exact };
-      p.ins.blk.move = { id: moveId, role: 'to', peer: p.d.bi, peerLine: p.d.line, exact: p.exact };
+      p.d.blk.move = { id: moveId, role: 'from', peer: p.ins.bi, peerLine: p.ins.line, exact: false };
+      p.ins.blk.move = { id: moveId, role: 'to', peer: p.d.bi, peerLine: p.d.line, exact: false };
     });
   }
 

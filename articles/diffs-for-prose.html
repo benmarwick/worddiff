@@ -128,6 +128,26 @@ share less than 20% of their tokens.</li>
 <script type="application/json" data-for="htmlwidget-ac96cb3ee4656e2e9ec3">{"x":{"mode":"two","filename":"fit.R","lang":"r","panes":[{"text":"fit <- lm(y ~ x, data = sites) # We sampled 40 sites in 2019.","label":"Old","sublabel":""},{"text":"fit <- lm(y ~ x + slope, data = sites) # We sampled 42 sites in 2019.","label":"New","sublabel":""}],"history":null,"options":{"view":null,"wrap":null,"ignoreWhitespace":false,"theme":"auto","toolbar":true,"meaning":true}},"evals":[],"jsHooks":[]}</script>
 </div>
 <div class="section level2">
+<h2 id="prose-only-word-counts">Prose-only word counts<a class="anchor" aria-label="anchor" href="#prose-only-word-counts"></a>
+</h2>
+<p>A raw word count on a Quarto or LaTeX file counts YAML keys, chunk
+code, URLs and command names alongside your prose. In <code>.qmd</code>,
+<code>.Rmd</code>, <code>.md</code> and <code>.tex</code> diffs,
+<code>worddiff-quarto.js</code> computes a <strong>prose-only word count
+and delta</strong> shown in the status bar
+(<code>Prose: 103 → 112 (+9)</code>):</p>
+<ul>
+<li>In Quarto and Markdown, it skips YAML front matter, fenced code
+blocks, inline code spans, HTML comments, Quarto div fences
+(<code>:::</code>), attribute blocks
+(<code>{#sec-id .unnumbered}</code>) and Markdown link URLs (keeping the
+visible link text).</li>
+<li>In LaTeX, it skips <code>%</code> comments, verbatim/code
+environments, preamble and citation/label commands while counting prose
+words inside the text and section titles.</li>
+</ul>
+</div>
+<div class="section level2">
 <h2 id="moved-text-and-cosmetic-noise">Moved text and cosmetic noise<a class="anchor" aria-label="anchor" href="#moved-text-and-cosmetic-noise"></a>
 </h2>
 <p>Two structural heuristics run on top of the block list in two-way
@@ -147,6 +167,21 @@ quotes and dashes (<code>"</code> vs <code>“</code>, <code>--</code> vs
 (<code>f</code>) mutes those blocks into calm context text without
 removing lines or breaking line-number continuity.</li>
 </ul>
+</div>
+<div class="section level2">
+<h2 id="rendered-math-equation-preview">Rendered math equation preview<a class="anchor" aria-label="anchor" href="#rendered-math-equation-preview"></a>
+</h2>
+<p>Raw LaTeX diffs are hard to read when an equation gains a fraction or
+flips a sign. Whenever an inline or display math expression
+(<code>$...$</code>, <code>$$...$$</code>, <code>\[...\]</code> or
+<code>\begin{equation}</code>/<code>align</code>) changes, worddiff
+flags the block and offers a clickable preview chip. Clicking it opens a
+side-by-side <strong>Before / After</strong> modal rendered by a
+zero-dependency LaTeX-to-HTML formatter built into
+<code>worddiff-quarto.js</code> (supporting fractions, roots,
+superscripts/subscripts, Greek letters, accents, operators and aligned
+lines), with the raw TeX shown underneath—no MathJax or KaTeX download
+required.</p>
 </div>
 <div class="section level2">
 <h2 id="how-meaning-checks-work">How meaning checks work<a class="anchor" aria-label="anchor" href="#how-meaning-checks-work"></a>
@@ -179,21 +214,32 @@ only</em> and <em>no doubt</em>),</li>
 </ul>
 <p>Because these rules are pure JavaScript, they run instantly in
 <code><a href="../reference/word_diff.html">word_diff()</a></code>, <code><a href="../reference/diff_refs.html">diff_refs()</a></code>, knitted Quarto
-documents and saved HTML files.</p>
+documents and saved HTML files. Click either the purple badge in the
+gutter <strong>or directly on the highlighted trigger words or changed
+sentence</strong> in the diff to open the explanation popover without
+moving your eyes back to the margin.</p>
 </div>
 <div class="section level3">
-<h3 id="stage-2-optional-local-entailment-model">Stage 2: Optional local entailment model<a class="anchor" aria-label="anchor" href="#stage-2-optional-local-entailment-model"></a>
+<h3 id="stage-2-optional-local-entailment-model-transformers-js-v4-webgpu">Stage 2: Optional local entailment model (Transformers.js v4 &amp;
+WebGPU)<a class="anchor" aria-label="anchor" href="#stage-2-optional-local-entailment-model-transformers-js-v4-webgpu"></a>
 </h3>
 <p>Exact-word rules miss paraphrases and subtle rewordings (“tenants
 moved out less often” vs “turnover fell”). In the interactive
 <code><a href="../reference/word_diff.html">word_diff()</a></code> gadget, you can optionally download a small
 natural-language inference model
-(<code>Xenova/nli-deberta-v3-xsmall</code>, ~120 MB) into
-<code><a href="../reference/meaning-model.html">meaning_model_dir()</a></code> with
+(<code>Xenova/nli-deberta-v3-xsmall</code>, ~125 MB for the default
+quantized WASM weights) into <code><a href="../reference/meaning-model.html">meaning_model_dir()</a></code> with
 <code><a href="../reference/meaning-model.html">meaning_model_download()</a></code>.</p>
 <p>When enabled, the model runs locally inside a Web Worker via
-Transformers.js and ONNX Runtime Web—<strong>no text ever leaves your
-computer</strong>. For every changed sentence pair
+<strong>Transformers.js v4</strong> and ONNX Runtime Web—<strong>no text
+ever leaves your computer</strong>. On machines with a WebGPU-capable
+browser and GPU, you can also download optional WebGPU weights:</p>
+<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="../reference/meaning-model.html">meaning_model_download</a></span><span class="op">(</span>webgpu <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span>    <span class="co"># fp16 weights (Apple Silicon, RTX 20+)</span></span>
+<span><span class="fu"><a href="../reference/meaning-model.html">meaning_model_download</a></span><span class="op">(</span>webgpu <span class="op">=</span> <span class="st">"q4"</span><span class="op">)</span>    <span class="co"># q4 weights (all WebGPU GPUs)</span></span></code></pre></div>
+<p>If WebGPU is unavailable or fails its self-check on a given machine,
+the worker falls back automatically to the local WASM (<code>q8</code>)
+weights. For every changed sentence pair
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>A</mi><mo>,</mo><mi>B</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(A, B)</annotation></semantics></math>,
 the model scores both directions:</p>
 <ul>

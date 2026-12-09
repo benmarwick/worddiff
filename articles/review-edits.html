@@ -111,8 +111,9 @@ also trigger <strong>Addins &gt; Set a worddiff checkpoint</strong>.</p>
 added (<code>A</code>), modified (<code>M</code>), deleted
 (<code>D</code>) and renamed (<code>R</code>) file since the checkpoint.
 Switching files keeps <code>Checkpoint</code> on the left so you can
-step straight through the whole batch with <strong>Prev</strong> and
-<strong>Next</strong>.</p>
+step straight through the whole batch with <strong>Prev</strong> /
+<strong>Next</strong> or <code>Alt+Up</code> /
+<code>Alt+Down</code>.</p>
 <p>Commits in git history that were authored or co-authored by AI
 assistants (detected from trailers such as <code>Co-Authored-By</code>,
 bot accounts, or generation footers) also carry a subtle
@@ -139,30 +140,73 @@ revert</strong> to restore the exact previous bytes on disk.</li>
 </ul>
 </div>
 <div class="section level3">
-<h3 id="catch-citation-cross-reference-and-code-chunk-risks">Catch citation, cross-reference and code-chunk risks<a class="anchor" aria-label="anchor" href="#catch-citation-cross-reference-and-code-chunk-risks"></a>
+<h3 id="catch-document-risks-with-the-quarto-risk-suite">Catch document risks with the Quarto risk suite<a class="anchor" aria-label="anchor" href="#catch-document-risks-with-the-quarto-risk-suite"></a>
 </h3>
 <p>For Quarto, R Markdown, Markdown and LaTeX files, worddiff
-automatically checks each changed block for three high-impact risks:</p>
+automatically checks each changed block across eleven
+academic-manuscript risk categories:</p>
 <ul>
 <li>
 <strong>Citations</strong>: added keys are checked against
 <code>.bib</code> files declared in YAML front matter,
-<code>_quarto.yml</code>, LaTeX <code>\bibliography{}</code> commands or
-the repository; missing keys are flagged in red.</li>
+<code>_quarto.yml</code>, LaTeX <code>\bibliography{}</code> /
+<code>\addbibresource{}</code> commands or the repository; missing keys
+are flagged as high severity (<code>!</code>).</li>
 <li>
 <strong>Cross-references</strong>: added <code>@fig-</code>,
-<code>@tbl-</code>, <code>@sec-</code>, <code>\ref{}</code> or
-<code>\@ref()</code> targets with no matching label in the document—and
-removed labels still referenced elsewhere—are flagged in red.</li>
+<code>@tbl-</code>, <code>@sec-</code>, <code>@eq-</code>,
+<code>\ref{}</code> or <code>\@ref()</code> targets with no matching
+label—and removed labels still referenced elsewhere—are flagged as high
+severity.</li>
 <li>
 <strong>Code chunks</strong>: edits inside executable chunks
 (<code>{r}</code>, <code>{python}</code>, etc.) are flagged, and changes
-to execution options such as <code>#| eval: false</code> are elevated to
-high severity.</li>
+to execution options (<code>eval</code>, <code>cache</code>,
+<code>error</code>, <code>include</code>, <code>freeze</code>) are
+elevated to high severity.</li>
+<li>
+<strong>Inline code guard</strong>: flags edited inline executable
+expressions (such as <code>`r round(mean(x), 1)`</code>) and raises a
+high-severity alert if an inline expression is removed or replaced with
+a hardcoded literal number.</li>
+<li>
+<strong>YAML front-matter &amp; execution policy</strong>: flags
+edited metadata keys and elevates changes to execution or bibliography
+keys (<code>execute</code>, <code>eval</code>, <code>freeze</code>,
+<code>cache</code>, <code>error</code>, <code>bibliography</code>,
+<code>csl</code>, <code>engine</code>, <code>filters</code>) to high
+severity.</li>
+<li>
+<strong>Math &amp; equations</strong>: flags edited inline or
+display LaTeX equations, elevates sign or relation flips
+(<code>+</code>/<code>-</code>, <code>&lt;</code>/<code>&gt;</code>,
+<code>=</code>/<code>\neq</code>, etc.) to high severity, and lets you
+click the chip to open a rendered <strong>Before / After</strong>
+equation preview modal.</li>
+<li>
+<strong>Markdown pipe tables</strong>: flags edited numeric/text
+cells and elevates column count or header-row changes to high
+severity.</li>
+<li>
+<strong>Figures &amp; missing images</strong>: flags changed image
+paths or caption/alt text, raises a high-severity alert when a
+referenced local image does not exist on disk, and offers an
+<strong>inline figure preview</strong>—click the figure risk chip (or
+<strong>Compare image</strong> in the Risks panel) to open an
+interactive <strong>Side by side</strong> or <strong>Swipe</strong>
+comparison of the old and new figure without leaving the
+<code>.qmd</code> diff.</li>
+<li>
+<strong>Footnotes, callouts &amp; Quarto shortcodes</strong>: flags
+undefined footnote references or removed footnote definitions that are
+still cited (high severity), added/removed/changed Quarto callout blocks
+(<code>.callout-note</code>, <code>.callout-warning</code>, etc.), and
+edited Quarto shortcodes (elevating <code>{{&lt; include &gt;}}</code>
+and <code>{{&lt; embed &gt;}}</code> to high severity).</li>
 </ul>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">repo</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir</a></span><span class="op">(</span><span class="op">)</span>, <span class="st">"worddiff-risk-demo"</span><span class="op">)</span></span>
-<span><span class="fu"><a href="https://rdrr.io/r/base/files2.html" class="external-link">dir.create</a></span><span class="op">(</span><span class="va">repo</span>, showWarnings <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
+<code class="sourceCode R"><span><span class="va">repo</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempfile</a></span><span class="op">(</span><span class="st">"worddiff-risk-demo-"</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/files2.html" class="external-link">dir.create</a></span><span class="op">(</span><span class="va">repo</span>, showWarnings <span class="op">=</span> <span class="cn">FALSE</span>, recursive <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
 <span><span class="va">git</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">...</span><span class="op">)</span> <span class="op">{</span></span>
 <span>  <span class="fu"><a href="https://rdrr.io/r/base/system2.html" class="external-link">system2</a></span><span class="op">(</span><span class="st">"git"</span>, <span class="fu"><a href="https://rdrr.io/r/base/shQuote.html" class="external-link">shQuote</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"-C"</span>, <span class="va">repo</span>, <span class="st">"-c"</span>, <span class="st">"user.name=Demo"</span>,</span>
 <span>                           <span class="st">"-c"</span>, <span class="st">"user.email=demo@example.org"</span>, <span class="va">...</span><span class="op">)</span><span class="op">)</span>,</span>
@@ -172,26 +216,45 @@ high severity.</li>
 <span><span class="fu"><a href="https://rdrr.io/r/base/writeLines.html" class="external-link">writeLines</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"@article{smith2020,"</span>, <span class="st">"  title = {Field sites},"</span>, <span class="st">"  year = {2020}"</span>, <span class="st">"}"</span><span class="op">)</span>,</span>
 <span>           <span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="va">repo</span>, <span class="st">"refs.bib"</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/writeLines.html" class="external-link">writeLines</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span></span>
-<span>  <span class="st">"---"</span>, <span class="st">"title: Study"</span>, <span class="st">"bibliography: refs.bib"</span>, <span class="st">"---"</span>, <span class="st">""</span>,</span>
+<span>  <span class="st">"---"</span>, <span class="st">"title: Study"</span>, <span class="st">"bibliography: refs.bib"</span>, <span class="st">"execute:"</span>, <span class="st">"  eval: true"</span>, <span class="st">"---"</span>, <span class="st">""</span>,</span>
 <span>  <span class="st">"# Methods {#sec-methods}"</span>, <span class="st">""</span>,</span>
-<span>  <span class="st">"As shown by @smith2020, see @sec-methods."</span>, <span class="st">""</span>,</span>
+<span>  <span class="st">"As shown by @smith2020, mean density was `r round(mean(d$y), 1)` (see @sec-methods)."</span>, <span class="st">""</span>,</span>
+<span>  <span class="st">"$$\\hat{y}_i = \\beta_0 - \\beta_1 x_i$$"</span>, <span class="st">""</span>,</span>
 <span>  <span class="st">"```{r fit-model}"</span>, <span class="st">"#| eval: true"</span>, <span class="st">"fit &lt;- lm(y ~ x, data = d)"</span>, <span class="st">"```"</span></span>
 <span><span class="op">)</span>, <span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="va">repo</span>, <span class="st">"paper.qmd"</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu">git</span><span class="op">(</span><span class="st">"add"</span>, <span class="st">"."</span><span class="op">)</span></span>
 <span><span class="fu">git</span><span class="op">(</span><span class="st">"commit"</span>, <span class="st">"-q"</span>, <span class="st">"-m"</span>, <span class="st">"Initial draft"</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/writeLines.html" class="external-link">writeLines</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span></span>
-<span>  <span class="st">"---"</span>, <span class="st">"title: Study"</span>, <span class="st">"bibliography: refs.bib"</span>, <span class="st">"---"</span>, <span class="st">""</span>,</span>
+<span>  <span class="st">"---"</span>, <span class="st">"title: Study"</span>, <span class="st">"bibliography: refs.bib"</span>, <span class="st">"execute:"</span>, <span class="st">"  eval: false"</span>, <span class="st">"---"</span>, <span class="st">""</span>,</span>
 <span>  <span class="st">"# Methods {#sec-methods}"</span>, <span class="st">""</span>,</span>
-<span>  <span class="st">"As shown by @smith2020 and @hallucinated2025, see @fig-missing."</span>, <span class="st">""</span>,</span>
+<span>  <span class="st">"As shown by @smith2020 and @hallucinated2025, mean density was 14.8 (see @fig-missing)."</span>, <span class="st">""</span>,</span>
+<span>  <span class="st">"$$\\hat{y}_i = \\beta_0 + \\beta_1 x_i$$"</span>, <span class="st">""</span>,</span>
 <span>  <span class="st">"```{r fit-model}"</span>, <span class="st">"#| eval: false"</span>, <span class="st">"fit &lt;- lm(y ~ x + z, data = d)"</span>, <span class="st">"```"</span></span>
 <span><span class="op">)</span>, <span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="va">repo</span>, <span class="st">"paper.qmd"</span><span class="op">)</span><span class="op">)</span></span>
 <span></span>
-<span><span class="fu"><a href="../reference/diff_refs.html">diff_refs</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="va">repo</span>, <span class="st">"paper.qmd"</span><span class="op">)</span>, height <span class="op">=</span> <span class="fl">390</span><span class="op">)</span></span></code></pre></div>
-<div id="htmlwidget-ac96cb3ee4656e2e9ec3" style="width:100%;height:390px;" class="worddiff html-widget"></div>
-<script type="application/json" data-for="htmlwidget-ac96cb3ee4656e2e9ec3">{"x":{"mode":"two","filename":"paper.qmd","lang":"quarto","panes":[{"text":"---\ntitle: Study\nbibliography: refs.bib\n---\n\n# Methods {#sec-methods}\n\nAs shown by @smith2020, see @sec-methods.\n\n```{r fit-model}\n#| eval: true\nfit <- lm(y ~ x, data = d)\n```\n","label":"649c0a7","sublabel":"9 Dec · Initial draft · Demo","ref":"649c0a7a8dc2bdc946b7f691ad274fff6555163c","path":"paper.qmd","editable":false},{"text":"---\ntitle: Study\nbibliography: refs.bib\n---\n\n# Methods {#sec-methods}\n\nAs shown by @smith2020 and @hallucinated2025, see @fig-missing.\n\n```{r fit-model}\n#| eval: false\nfit <- lm(y ~ x + z, data = d)\n```\n","label":"Working tree","sublabel":"on disk","ref":"WORKTREE","path":"paper.qmd","editable":true}],"history":null,"options":{"view":null,"wrap":null,"ignoreWhitespace":false,"theme":"auto","toolbar":true,"meaning":true},"bib":{"keys":["smith2020"],"files":["refs.bib"]}},"evals":[],"jsHooks":[]}</script><p>Press <code>r</code> and <code>R</code> to jump between risk flags,
-or click <strong>Risks</strong> in the toolbar to inspect every flag
-alongside the <code>.bib</code> files that were checked.</p>
+<span><span class="fu"><a href="../reference/diff_refs.html">diff_refs</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="va">repo</span>, <span class="st">"paper.qmd"</span><span class="op">)</span>, height <span class="op">=</span> <span class="fl">430</span><span class="op">)</span></span></code></pre></div>
+<div id="htmlwidget-ac96cb3ee4656e2e9ec3" style="width:100%;height:430px;" class="worddiff html-widget"></div>
+<script type="application/json" data-for="htmlwidget-ac96cb3ee4656e2e9ec3">{"x":{"mode":"two","filename":"paper.qmd","lang":"quarto","panes":[{"text":"---\ntitle: Study\nbibliography: refs.bib\nexecute:\n  eval: true\n---\n\n# Methods {#sec-methods}\n\nAs shown by @smith2020, mean density was `r round(mean(d$y), 1)` (see @sec-methods).\n\n$$\\hat{y}_i = \\beta_0 - \\beta_1 x_i$$\n\n```{r fit-model}\n#| eval: true\nfit <- lm(y ~ x, data = d)\n```\n","label":"4e395ea","sublabel":"9 Dec · Initial draft · Demo","ref":"4e395ea9e13df5e0841193281971695c0667f1d1","path":"paper.qmd","editable":false},{"text":"---\ntitle: Study\nbibliography: refs.bib\nexecute:\n  eval: false\n---\n\n# Methods {#sec-methods}\n\nAs shown by @smith2020 and @hallucinated2025, mean density was 14.8 (see @fig-missing).\n\n$$\\hat{y}_i = \\beta_0 + \\beta_1 x_i$$\n\n```{r fit-model}\n#| eval: false\nfit <- lm(y ~ x + z, data = d)\n```\n","label":"Working tree","sublabel":"on disk","ref":"WORKTREE","path":"paper.qmd","editable":true}],"history":null,"options":{"view":null,"wrap":null,"ignoreWhitespace":false,"theme":"auto","toolbar":true,"meaning":true},"bib":{"keys":["smith2020"],"files":["refs.bib"]}},"evals":[],"jsHooks":[]}</script><p>Press <code>r</code> and <code>R</code> to jump between risk flags,
+press <code>o</code> to toggle the clickable section
+<strong>Outline</strong> strip, or click <strong>Risks</strong> in the
+toolbar to inspect every flag alongside the <code>.bib</code> files that
+were checked. Inside the Risks panel, use the <strong>All / High
+only</strong> toggle to focus on high-severity flags first.</p>
+</div>
+<div class="section level3">
+<h3 id="visual-image-diffs-and-word--docx-drafts">Visual image diffs and Word (<code>.docx</code>) drafts<a class="anchor" aria-label="anchor" href="#visual-image-diffs-and-word--docx-drafts"></a>
+</h3>
+<p>When a git commit or working-tree edit changes a figure file
+(<code>.png</code>, <code>.jpg</code>, <code>.jpeg</code>,
+<code>.gif</code>, <code>.webp</code> or <code>.svg</code>), selecting
+that file opens a visual diff with <strong>Side by side</strong> cards
+(including byte sizes) and an interactive <strong>Swipe</strong> slider
+so you can inspect subtle changes in axes, annotations or curves. If a
+co-author sends back a <code>.docx</code> manuscript and pandoc is
+installed on your machine, worddiff also converts each version to
+Markdown on the fly in a temporary folder so you can diff it side by
+side.</p>
 </div>
 <div class="section level3">
 <h3 id="spot-moved-text-and-hide-cosmetic-noise">Spot moved text and hide cosmetic noise<a class="anchor" aria-label="anchor" href="#spot-moved-text-and-hide-cosmetic-noise"></a>

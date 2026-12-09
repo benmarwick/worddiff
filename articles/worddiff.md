@@ -16,17 +16,19 @@ your own. It takes about ten minutes.
 
 ## Before you start
 
-You need git. In RStudio you can use the addin; in Positron, or anywhere
-else, call
+You need git. In RStudio you can use the addin; in Positron (where
 [`word_diff()`](https://benmarwick.github.io/worddiff/reference/word_diff.md)
-from the console. Check that R can find git:
+opens automatically in the Viewer pane), call
+[`word_diff()`](https://benmarwick.github.io/worddiff/reference/word_diff.md)
+from the console or bind it to a keyboard shortcut in Positron’s
+`keybindings.json`. Check that R can find git:
 
 ``` r
 
 Sys.which("git")
 ```
 
-If the result is empty, install git from <https://git-scm.com> and
+If the result is empty, install git from <https://git-scm.com/> and
 restart R.
 
 ## Your first diff
@@ -67,8 +69,8 @@ commits the two drafts. With your own files you skip this step.
 
 ``` r
 
-repo <- file.path(tempdir(), "worddiff-demo")
-dir.create(repo, showWarnings = FALSE)
+repo <- tempfile("worddiff-demo-")
+dir.create(repo, showWarnings = FALSE, recursive = TRUE)
 git <- function(...) {
   system2("git", shQuote(c("-C", repo, "-c", "user.name=Demo",
                            "-c", "user.email=demo@example.org", ...)),
@@ -95,15 +97,23 @@ diff_refs(file.path(repo, "chapter.qmd"), base = "HEAD~1", compare = "HEAD",
 commit, a branch or a tag, or `"WORKTREE"` for the file as it is on disk
 now, which is the default for `compare`.
 
-## The viewer in RStudio
+## The viewer in RStudio and Positron
 
 Day to day you don’t need to name versions at all. Open a file that is
-in a git repository, then choose **Addins \> Word diff (git)**, or run:
+in a git repository, then choose **Addins \> Word diff (git)** in
+RStudio, or run:
 
 ``` r
 
 word_diff()
 ```
+
+In RStudio the viewer opens in a large dialog; in Positron it opens in
+the Viewer pane (use **Full screen** or **Pop out** whenever you want
+more room). Positron users can also bind
+[`worddiff::word_diff()`](https://benmarwick.github.io/worddiff/reference/word_diff.md)
+to a key in `keybindings.json` via
+`workbench.action.executeCode.console` (see *Refs, views and keys*).
 
 ![The worddiff viewer comparing a Quarto chapter’s commit from 9
 November with the working tree. A history strip runs across the top with
@@ -119,14 +129,36 @@ highlighted in green.
 
 The viewer opens on the file in your active editor tab and compares its
 last commit with what is on disk. Use the dropdowns at the top to pick
-any file and any two versions, or drag the B and C markers along the
-history strip to move through the file’s commits. Double-click a line on
-the working-tree side to jump to it in the editor. Press Esc, or click
-**Done**, to close the viewer; the R console is busy while it is open.
+any file and any two versions, hover over commit dots on the history
+strip for instant commit details, or drag the B and C markers to move
+through the file’s commits. Double-click a line on the working-tree side
+to jump to it in the editor. Press Esc, or click **Done**, to close the
+viewer; the R console is busy while it is open.
 
 The viewer never stages, commits or checks out in git. When comparing
 the working tree, each change offers **Keep** (`a`) and **Undo** (`x`),
 with one-click restore (`z`).
+
+## Quarto outline, prose word count and risk flags
+
+When you diff a `.qmd`, `.Rmd`, `.md` or `.tex` manuscript, worddiff
+adds three document-aware aids automatically:
+
+- **Prose word count**: the status bar reports prose-only word counts
+  and deltas, ignoring YAML headers, code chunks, inline code and HTML
+  comments.
+- **Section outline (`o`)**: a clickable strip of document headings
+  across the top shows how many changes and high-risk flags sit in each
+  section.
+- **Risk flags (`r` / `R`)**: inline chips and the **Risks** panel flag
+  missing citations against `.bib` files, broken cross-references,
+  executable code-chunk edits, inline `` `r …` `` expressions replaced
+  with hardcoded values, YAML execution/bibliography changes, equation
+  sign flips (with a rendered preview modal), pipe-table edits, missing
+  or updated figures, and broken footnotes, callouts or shortcodes.
+
+Changed figure files (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`)
+open in a **Side by side** or **Swipe** visual diff.
 
 ## Read a change three ways
 
@@ -192,16 +224,18 @@ In the viewer, the **Save HTML** button does the same.
 - [Review AI and co-author
   edits](https://benmarwick.github.io/worddiff/articles/review-edits.html):
   set a checkpoint, step through changed files, keep or undo per change,
-  catch citation/cross-reference/code-chunk risks, export a review
+  use the full Quarto risk suite and visual image diffs, export a review
   record, and compare co-author branches in the three-way view.
 - [Share and embed
   diffs](https://benmarwick.github.io/worddiff/articles/share-and-embed.html):
-  save standalone HTML files and embed diffs in Quarto documents and
-  Shiny apps.
+  save standalone offline HTML files and embed diffs in Quarto documents
+  and Shiny apps.
 - [Refs, views and
   keys](https://benmarwick.github.io/worddiff/articles/refs-views-keys.html):
-  every way to name a version, every flag and every keyboard shortcut.
+  every way to name a version, every risk flag, Positron keybindings and
+  every keyboard shortcut.
 - [Diffs for
   prose](https://benmarwick.github.io/worddiff/articles/diffs-for-prose.html):
-  why line diffs fail for writing, and how worddiff pairs rewritten
-  sentences, detects moved text and runs local meaning checks.
+  why line diffs fail for writing, prose-only word counts, rendered math
+  previews, moved text and local meaning checks (including optional
+  WebGPU).

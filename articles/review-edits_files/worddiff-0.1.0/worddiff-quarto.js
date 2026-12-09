@@ -17,10 +17,31 @@
 
   var PROSE_LANGS = { quarto: 1, markdown: 1, latex: 1, text: 1 };
   var OUTLINE_LANGS = { quarto: 1, markdown: 1, latex: 1 };
-  var WORD_RE = /[A-Za-z0-9\u00C0-\u024F]+(?:['\u2019-][A-Za-z0-9\u00C0-\u024F]+)*/g;
+  var WORD_RE = /(?:[0-9]+(?:[.,][0-9]+)*|[A-Za-z0-9\u00C0-\u024F]+(?:['\u2019-][A-Za-z0-9\u00C0-\u024F]+)*)/g;
+  var MATH_ENV_OPEN_RE = /\\begin\{(equation|align|alignat|gather|multline|eqnarray|flalign|displaymath|math)(\*?)\}/;
+  var LATEX_SKIP_ENV_RE = /\\begin\{(verbatim|lstlisting|minted|equation|align|alignat|gather|multline|eqnarray|flalign|displaymath|math)(\*?)\}/;
+  var LATEX_MACRO_RE = /\\(?:newcommand|renewcommand|providecommand|DeclareMathOperator)\*?(?![A-Za-z])/g;
 
   function normLang(lang) {
     return lang ? String(lang).toLowerCase() : '';
+  }
+
+  function stripBom(line) {
+    return line && line.charCodeAt(0) === 0xFEFF ? line.slice(1) : line;
+  }
+
+  function isEscaped(str, idx) {
+    var bs = 0;
+    for (var i = idx - 1; i >= 0 && str.charAt(i) === '\\'; i--) bs++;
+    return (bs % 2) === 1;
+  }
+
+  function findUnescaped(str, needle, from) {
+    var idx = str.indexOf(needle, from || 0);
+    while (idx >= 0 && isEscaped(str, idx)) {
+      idx = str.indexOf(needle, idx + needle.length);
+    }
+    return idx;
   }
 
   function countWordTokens(s) {
@@ -48,8 +69,12 @@
   }
 
   function isFenceClose(line, fence) {
-    var re = new RegExp('^\\s*' + fence.ch + '{' + fence.len + ',}\\s*$');
-    return re.test(line);
+    var i = 0, n = line.length, count = 0;
+    while (i < n && (line.charAt(i) === ' ' || line.charAt(i) === '\t')) i++;
+    while (i < n && line.charAt(i) === fence.ch) { count++; i++; }
+    if (count < fence.len) return false;
+    while (i < n && (line.charAt(i) === ' ' || line.charAt(i) === '\t' || line.charAt(i) === '\r')) i++;
+    return i === n;
   }
 
   /* Strip HTML comments from a single line, updating multi-line state object. */
@@ -79,27 +104,32 @@
   /* Strip HTML comments and inline code spans from a Markdown/Quarto line,
      updating multi-line HTML comment state. */
   function stripCommentsAndInlineCode(line, state) {
-    var out = '', i = 0, n = line.length;
+    if (!state.inComment && line.indexOf('<!--') < 0 && line.indexOf('`') < 0) return line;
+    var out = '', i = 0, n = line.length, chunk = 0;
     while (i < n) {
       if (state.inComment) {
         var endIdx = line.indexOf('-->', i);
         if (endIdx < 0) return out;
         state.inComment = false;
         i = endIdx + 3;
+        chunk = i;
         continue;
       }
       if (line.charAt(i) === '<' && line.slice(i, i + 4) === '<!--') {
+        if (i > chunk) out += line.slice(chunk, i);
         var closeIdx = line.indexOf('-->', i + 4);
         if (closeIdx >= 0) {
           out += ' ';
           i = closeIdx + 3;
+          chunk = i;
         } else {
           state.inComment = true;
-          break;
+          return out;
         }
         continue;
       }
       if (line.charAt(i) === '`') {
+        if (i > chunk) out += line.slice(chunk, i);
         var tickEnd = i;
         while (tickEnd < n && line.charAt(tickEnd) === '`') tickEnd++;
         var tickLen = tickEnd - i;
@@ -117,25 +147,123 @@
         if (closePos >= 0) {
           out += ' ';
           i = closePos;
-          continue;
+        } else {
+          out += line.slice(i, tickEnd);
+          i = tickEnd;
         }
-        out += line.slice(i, tickEnd);
-        i = tickEnd;
+        chunk = i;
         continue;
       }
-      out += line.charAt(i);
       i++;
     }
+    if (chunk < n) out += line.slice(chunk);
     return out;
   }
 
-  /* Strip Markdown link targets [text](url) and ![alt](url), keeping text/alt. */
-  function stripMarkdownLinks(s) {
-    return s.replace(/!?\[([^\]]*)\]\((?:[^()\s]|\([^()]*\))*(?:\s+(?:"[^"]*"|'[^']*'))?\)/g, ' $1 ');
+  /* Strip \newcommand, \renewcommand, \providecommand, \DeclareMathOperator
+     definitions including balanced [opt] and nested {arg} groups. */
+  function stripLatexMacros(s) {
+    if (s.indexOf('\\') < 0) return s;
+    LATEX_MACRO_RE.lastIndex = 0;
+    var m = LATEX_MACRO_RE.exec(s);
+    if (!m) return s;
+    var out = '', last = 0, n = s.length;
+    while (m !== null) {
+      out += s.slice(last, m.index) + ' ';
+      var p = LATEX_MACRO_RE.lastIndex;
+      while (p < n && /\s/.test(s.charAt(p))) p++;
+      // Macro name: { \foo } or bare \foo
+      if (p < n && s.charAt(p) === '{') {
+        var nameArg = readBalancedBraces(s, p);
+        if (nameArg) p = nameArg.end;
+      } else if (p < n && s.charAt(p) === '\\') {
+        p++;
+        while (p < n && /[A-Za-z]/.test(s.charAt(p))) p++;
+      }
+      // Optional [n][default] arguments
+      for (var opt = 0; opt < 2; opt++) {
+        while (p < n && /\s/.test(s.charAt(p))) p++;
+        if (p < n && s.charAt(p) === '[') {
+          var nextP = skipBalancedBrackets(s, p);
+          if (nextP > p) p = nextP; else break;
+        } else {
+          break;
+        }
+      }
+      // Definition body { ... }
+      while (p < n && /\s/.test(s.charAt(p))) p++;
+      if (p < n && s.charAt(p) === '{') {
+        var bodyArg = readBalancedBraces(s, p);
+        if (bodyArg) p = bodyArg.end;
+      }
+      last = p;
+      LATEX_MACRO_RE.lastIndex = p;
+      m = LATEX_MACRO_RE.exec(s);
+    }
+    out += s.slice(last);
+    return out;
   }
 
-  /* Clean one Quarto / Markdown prose line (already comment/code-stripped) before word counting. */
+  /* Strip single-line and multi-line display math ($$, \[, \begin{env}) from one line,
+     updating `state.close` (null, '$$', '\\]', or '\\end{env}'). */
+  function stripDisplayMathLine(line, state, envRe) {
+    var s = line, idx, closeIdx, m;
+    if (state.close) {
+      closeIdx = state.close === '$$' || state.close === '\\]'
+        ? findUnescaped(s, state.close, 0)
+        : s.indexOf(state.close);
+      if (closeIdx < 0) return '';
+      s = s.slice(closeIdx + state.close.length);
+      state.close = null;
+    }
+    if (s.indexOf('$$') < 0 && s.indexOf('\\[') < 0 && s.indexOf('\\begin{') < 0) return s;
+
+    // Loop to strip any display math blocks on this line
+    while (true) {
+      var bestPos = -1, bestKind = null, bestOpenLen = 0, bestClose = '';
+      idx = findUnescaped(s, '$$', 0);
+      if (idx >= 0) { bestPos = idx; bestKind = '$$'; bestOpenLen = 2; bestClose = '$$'; }
+      idx = findUnescaped(s, '\\[', 0);
+      if (idx >= 0 && (bestPos < 0 || idx < bestPos)) { bestPos = idx; bestKind = '\\['; bestOpenLen = 2; bestClose = '\\]'; }
+      m = envRe ? envRe.exec(s) : null;
+      if (m && (bestPos < 0 || m.index < bestPos)) {
+        bestPos = m.index; bestKind = 'env'; bestOpenLen = m[0].length;
+        bestClose = '\\end{' + m[1] + m[2] + '}';
+      }
+      if (bestPos < 0) break;
+
+      var afterStart = bestPos + bestOpenLen;
+      closeIdx = bestKind === 'env'
+        ? s.indexOf(bestClose, afterStart)
+        : findUnescaped(s, bestClose, afterStart);
+      if (closeIdx >= 0) {
+        s = s.slice(0, bestPos) + ' ' + s.slice(closeIdx + bestClose.length);
+      } else {
+        s = s.slice(0, bestPos);
+        state.close = bestClose;
+        break;
+      }
+    }
+    return s;
+  }
+
+  /* Strip Markdown link targets [text](url), ![alt](url), and reference links [text][ref]. */
+  function stripMarkdownLinks(s) {
+    s = s.replace(/!?\[([^\]]*)\]\((?:[^()\s]|\([^()]*\))*(?:\s+(?:"[^"]*"|'[^']*'))?\)/g, ' $1 ');
+    s = s.replace(/!?\[([^\]]+)\]\s*\[[^\]^][^\]]*\]/g, ' $1 ');
+    return s;
+  }
+
+  /* Clean one Quarto / Markdown prose line (already comment/code/math-stripped) before word counting. */
   function cleanMarkdownProseLine(s) {
+    // Strip leading footnote definition marker [^id]: (keeping footnote prose)
+    s = s.replace(/^\s*\[\^[^\]]+\]:\s*/, ' ');
+    // Strip inline footnote markers [^id]
+    s = s.replace(/\[\^[^\]]+\]/g, ' ');
+    // Strip Quarto shortcodes {{< ... >}}
+    s = s.replace(/\{\{<[^>]*>\}\}/g, ' ');
+    // Strip LaTeX macro definitions (\newcommand, \DeclareMathOperator, etc.)
+    s = stripLatexMacros(s);
     // Strip URLs in Markdown links while keeping link text
     s = stripMarkdownLinks(s);
     // Strip Pandoc/Quarto attribute blocks like {#sec-intro .unnumbered}
@@ -147,6 +275,8 @@
 
   /* Clean one LaTeX prose line before word counting. */
   function cleanLatexProseLine(s) {
+    // Strip \newcommand / \renewcommand / \providecommand / \DeclareMathOperator (handles nested braces)
+    s = stripLatexMacros(s);
     // Strip \begin{env}[opt] and \end{env}
     s = s.replace(/\\(?:begin|end)\*?\{[^}]*\}(?:\[[^\]]*\])?/g, ' ');
     // Strip non-prose commands and their arguments (citations, labels, refs, preamble/includes)
@@ -181,9 +311,10 @@
     }
 
     if (l === 'quarto' || l === 'markdown') {
-      var inYaml = false, fence = null, commentState = { inComment: false };
+      var inYaml = false, fence = null, commentState = { inComment: false }, mathState = { close: null };
       for (i = 0; i < lines.length; i++) {
         line = lines[i] || '';
+        if (i === 0) line = stripBom(line);
         if (i === 0 && /^---\s*$/.test(line)) {
           inYaml = true;
           continue;
@@ -196,51 +327,37 @@
           if (isFenceClose(line, fence)) fence = null;
           continue;
         }
-        var openFence = isFenceOpen(line);
-        if (openFence) {
-          fence = openFence;
-          continue;
+        if (!commentState.inComment && !mathState.close) {
+          var openFence = isFenceOpen(line);
+          if (openFence) {
+            fence = openFence;
+            continue;
+          }
         }
         var cleaned = stripCommentsAndInlineCode(line, commentState);
         if (!cleaned) continue;
-        // Skip Quarto div fences (::: ...)
+        cleaned = stripDisplayMathLine(cleaned, mathState, MATH_ENV_OPEN_RE);
+        if (!cleaned) continue;
+        // Skip Quarto div fences (::: / :::: ...)
         if (/^\s*:{3,}/.test(cleaned)) continue;
         // Skip standalone attribute blocks ({#id .class})
         if (/^\s*\{[^{}]*\}\s*$/.test(cleaned)) continue;
+        // Skip Markdown link reference definitions ([ref]: https://...) but not footnote defs ([^id]: ...)
+        if (/^\s*\[[^\]^][^\]]*\]:\s+\S/.test(cleaned)) continue;
         count += countWordTokens(cleanMarkdownProseLine(cleaned));
       }
       return count;
     }
 
     if (l === 'latex') {
-      var inVerb = null, m, endTag, endIdx;
+      var skipState = { close: null };
       for (i = 0; i < lines.length; i++) {
         line = lines[i] || '';
-        if (inVerb) {
-          endTag = '\\end{' + inVerb + '}';
-          endIdx = line.indexOf(endTag);
-          if (endIdx < 0) continue;
-          line = line.slice(endIdx + endTag.length);
-          inVerb = null;
-        }
+        if (i === 0) line = stripBom(line);
         var noComment = stripLatexComment(line);
-        m = /\\begin\{(verbatim\*?|lstlisting\*?|minted\*?)\}/.exec(noComment);
-        if (m) {
-          var before = noComment.slice(0, m.index);
-          if (before) count += countWordTokens(cleanLatexProseLine(before));
-          var envName = m[1];
-          endTag = '\\end{' + envName + '}';
-          var afterStart = m.index + m[0].length;
-          endIdx = noComment.indexOf(endTag, afterStart);
-          if (endIdx >= 0) {
-            var after = noComment.slice(endIdx + endTag.length);
-            if (after) count += countWordTokens(cleanLatexProseLine(after));
-          } else {
-            inVerb = envName;
-          }
-          continue;
-        }
-        count += countWordTokens(cleanLatexProseLine(noComment));
+        var stripped = stripDisplayMathLine(noComment, skipState, LATEX_SKIP_ENV_RE);
+        if (!stripped) continue;
+        count += countWordTokens(cleanLatexProseLine(stripped));
       }
       return count;
     }
@@ -299,9 +416,10 @@
     var headings = [], i, line, m;
 
     if (lang === 'quarto' || lang === 'markdown') {
-      var inYaml = false, fence = null, commentState = { inComment: false };
+      var inYaml = false, fence = null, commentState = { inComment: false }, mathState = { close: null };
       for (i = 0; i < lines.length; i++) {
         line = lines[i] || '';
+        if (i === 0) line = stripBom(line);
         if (i === 0 && /^---\s*$/.test(line)) { inYaml = true; continue; }
         if (inYaml) {
           if (/^(---|\.\.\.)\s*$/.test(line)) inYaml = false;
@@ -311,11 +429,15 @@
           if (isFenceClose(line, fence)) fence = null;
           continue;
         }
-        var openFence = isFenceOpen(line);
-        if (openFence) { fence = openFence; continue; }
+        if (!commentState.inComment && !mathState.close) {
+          var openFence = isFenceOpen(line);
+          if (openFence) { fence = openFence; continue; }
+        }
         var cleaned = stripHtmlCommentsLine(line, commentState);
         if (!cleaned) continue;
-        m = /^(#{1,6})\s+(.+?)\s*$/.exec(cleaned);
+        cleaned = stripDisplayMathLine(cleaned, mathState, MATH_ENV_OPEN_RE);
+        if (!cleaned) continue;
+        m = /^ {0,3}(#{1,6})\s+(.+?)\s*$/.exec(cleaned);
         if (m) {
           headings.push({
             level: m[1].length,
@@ -393,8 +515,8 @@
     var headings = scanHeadings(lines, l);
     if (!headings.length) return empty;
 
-    // Build rowOfLine mapping for the scanned side
-    var rowOfLine = new Array(lines.length);
+    // Build rowOfLine + O(1) nextMapped fallback table for the scanned side
+    var rowOfLine = new Int32Array(lines.length);
     var i, r;
     for (i = 0; i < lines.length; i++) rowOfLine[i] = -1;
     for (r = 0; r < rows.length; r++) {
@@ -404,15 +526,15 @@
         rowOfLine[cell.line] = r;
       }
     }
+    var nextRowOfLine = new Int32Array(lines.length);
+    var lastMapped = rows.length;
+    for (i = lines.length - 1; i >= 0; i--) {
+      if (rowOfLine[i] >= 0) lastMapped = rowOfLine[i];
+      nextRowOfLine[i] = lastMapped;
+    }
 
     function lineToRow(lineIdx) {
-      if (lineIdx >= 0 && lineIdx < rowOfLine.length && rowOfLine[lineIdx] >= 0) {
-        return rowOfLine[lineIdx];
-      }
-      // Fallback: find nearest mapped line at or after lineIdx
-      for (var k = lineIdx + 1; k < rowOfLine.length; k++) {
-        if (rowOfLine[k] >= 0) return rowOfLine[k];
-      }
+      if (lineIdx >= 0 && lineIdx < nextRowOfLine.length) return nextRowOfLine[lineIdx];
       return rows.length;
     }
 
@@ -614,41 +736,87 @@
     ',': ' ', ';': ' ', ':': ' ', ' ': ' ', '!': ''
   };
 
+  var ALIGN_ENVS = {
+    align: 1, aligned: 1, alignat: 1, eqnarray: 1, flalign: 1, split: 1
+  };
+
+  var DISPLAY_ENVS = {
+    equation: 1, gather: 1, multline: 1,
+    align: 1, aligned: 1, alignat: 1, eqnarray: 1, flalign: 1, split: 1
+  };
+
+  var MATRIX_DELIMS = {
+    matrix: ['', ''],
+    pmatrix: ['(', ')'],
+    bmatrix: ['[', ']'],
+    Bmatrix: ['{', '}'],
+    vmatrix: ['|', '|'],
+    Vmatrix: ['\u2016', '\u2016']
+  };
+
   function stripMathDelimiters(raw) {
     var s = raw.trim();
-    var m = /^\\begin\{(equation|align|gather|multline)\*?\}([\s\S]*?)\\end\{\1\*?\}$/.exec(s);
-    if (m) return m[2].trim();
+    var inAlign = false;
+    var m = /^\\begin\{(equation|align|aligned|alignat|gather|multline|eqnarray|flalign|split)(\*?)\}([\s\S]*?)\\end\{\1\2\}$/.exec(s);
+    if (m) {
+      var envBase = m[1];
+      inAlign = !!ALIGN_ENVS[envBase];
+      var inner = m[3].trim();
+      if (envBase === 'alignat' && inner.charAt(0) === '{') {
+        var colArg = readBalancedBraces(inner, 0);
+        if (colArg) inner = inner.slice(colArg.end).trim();
+      }
+      return { tex: inner, inAlign: inAlign };
+    }
     if (s.length >= 4 && s.slice(0, 2) === '$$' && s.slice(-2) === '$$') {
-      return s.slice(2, -2).trim();
+      return { tex: s.slice(2, -2).trim(), inAlign: false };
     }
     if (s.length >= 4 && s.slice(0, 2) === '\\[' && s.slice(-2) === '\\]') {
-      return s.slice(2, -2).trim();
+      return { tex: s.slice(2, -2).trim(), inAlign: false };
     }
     if (s.length >= 4 && s.slice(0, 2) === '\\(' && s.slice(-2) === '\\)') {
-      return s.slice(2, -2).trim();
+      return { tex: s.slice(2, -2).trim(), inAlign: false };
     }
     if (s.length >= 2 && s.charAt(0) === '$' && s.charAt(s.length - 1) === '$') {
-      return s.slice(1, -1).trim();
+      return { tex: s.slice(1, -1).trim(), inAlign: false };
     }
-    return s;
+    return { tex: s, inAlign: false };
   }
 
+  /* Insert combining mark before any trailing closing HTML tags (linear, ReDoS-safe). */
   function applyAccent(html, mark) {
     if (!html) return mark;
-    var m = /(<\/[a-z]+>)+$/i.exec(html);
-    if (m) {
-      var idx = html.length - m[0].length;
-      return html.slice(0, idx) + mark + m[0];
+    var end = html.length;
+    while (end > 3 && html.charAt(end - 1) === '>') {
+      var open = html.lastIndexOf('</', end - 2);
+      if (open < 0) break;
+      var ok = open + 2 < end - 1;
+      for (var k = open + 2; k < end - 1; k++) {
+        var cc = html.charCodeAt(k);
+        if (!((cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122))) { ok = false; break; }
+      }
+      if (!ok) break;
+      end = open;
+    }
+    if (end < html.length) {
+      return html.slice(0, end) + mark + html.slice(end);
     }
     return html + mark;
   }
 
   function renderMathHtml(tex) {
     if (tex === null || tex === undefined) return '';
-    var src = stripMathDelimiters(String(tex));
+    var stripped = stripMathDelimiters(String(tex));
+    var src = stripped.tex;
     if (!src) return '';
+    var truncated = false;
+    if (src.length > 20000) {
+      src = src.slice(0, 20000);
+      truncated = true;
+    }
 
     var pos = 0, len = src.length, MAX_DEPTH = 32;
+    var alignDepth = stripped.inAlign ? 1 : 0;
 
     function skipWs() {
       while (pos < len && /\s/.test(src.charAt(pos))) pos++;
@@ -710,7 +878,20 @@
       // Single non-letter escaped command: \, \; \! \{ \} \\ etc.
       if (!/[A-Za-z]/.test(ch)) {
         pos++;
-        if (ch === '\\') return '<br>';
+        if (ch === '\\') {
+          // Optional '*' and optional vertical spacing like \\[6pt]
+          if (pos < len && src.charAt(pos) === '*') pos++;
+          var save = pos;
+          skipWs();
+          if (pos < len && src.charAt(pos) === '[') {
+            var spEnd = skipBalancedBrackets(src, pos);
+            if (spEnd > pos && spEnd - pos <= 24) pos = spEnd;
+            else pos = save;
+          } else {
+            pos = save;
+          }
+          return '<br>';
+        }
         if (Object.prototype.hasOwnProperty.call(ESC_CHARS, ch)) return ESC_CHARS[ch];
         return escHtml(ch);
       }
@@ -718,6 +899,47 @@
       var start = pos;
       while (pos < len && /[A-Za-z]/.test(src.charAt(pos))) pos++;
       var cmd = src.slice(start, pos);
+
+      // Handle nested \begin{...} and \end{...} (e.g. \begin{aligned} inside $$...$$)
+      if (cmd === 'begin' || cmd === 'end') {
+        var envRaw = readRawTextArg().trim();
+        var envBase = envRaw.replace(/\*$/, '');
+        if (cmd === 'begin') {
+          if (DISPLAY_ENVS[envBase]) {
+            if (ALIGN_ENVS[envBase]) alignDepth++;
+            var s0 = pos;
+            skipWs();
+            if (pos < len && src.charAt(pos) === '[') {
+              var bEnd = skipBalancedBrackets(src, pos);
+              if (bEnd > pos && bEnd - pos <= 16) pos = bEnd; else pos = s0;
+            } else {
+              pos = s0;
+            }
+            if (envBase === 'alignat') {
+              skipWs();
+              if (pos < len && src.charAt(pos) === '{') readRawTextArg();
+            }
+            return '';
+          }
+          if (envBase === 'cases') { alignDepth++; return '{ '; }
+          if (Object.prototype.hasOwnProperty.call(MATRIX_DELIMS, envBase)) {
+            alignDepth++;
+            return MATRIX_DELIMS[envBase][0];
+          }
+          return '';
+        } else {
+          if (DISPLAY_ENVS[envBase]) {
+            if (ALIGN_ENVS[envBase] && alignDepth > 0) alignDepth--;
+            return '';
+          }
+          if (envBase === 'cases') { if (alignDepth > 0) alignDepth--; return ''; }
+          if (Object.prototype.hasOwnProperty.call(MATRIX_DELIMS, envBase)) {
+            if (alignDepth > 0) alignDepth--;
+            return MATRIX_DELIMS[envBase][1];
+          }
+          return '';
+        }
+      }
 
       // Skip optional invisible delimiter after \left / \right
       if (cmd === 'left' || cmd === 'right') {
@@ -745,10 +967,14 @@
         skipWs();
         var rootIdx = '';
         if (pos < len && src.charAt(pos) === '[') {
-          pos++;
-          var idxHtml = parseSeq(']', depth + 1);
-          if (pos < len && src.charAt(pos) === ']') pos++;
-          rootIdx = '<sup>' + idxHtml + '</sup>';
+          if (depth < MAX_DEPTH) {
+            pos++;
+            var idxHtml = parseSeq(']', depth + 1);
+            if (pos < len && src.charAt(pos) === ']') pos++;
+            rootIdx = '<sup>' + idxHtml + '</sup>';
+          } else {
+            pos++;
+          }
         }
         var rad = readArg(depth + 1);
         return '<span class="wd-msqrt">' + rootIdx + '\u221a<span class="wd-mrad">' + rad + '</span></span>';
@@ -759,11 +985,16 @@
       }
 
       if (cmd === 'mathrm' || cmd === 'operatorname') {
+        if (cmd === 'operatorname' && pos < len && src.charAt(pos) === '*') pos++;
         return '<span class="wd-mtext">' + readArg(depth + 1) + '</span>';
       }
 
       if (cmd === 'mathbf' || cmd === 'boldsymbol' || cmd === 'bm' || cmd === 'textbf') {
         return '<b>' + readArg(depth + 1) + '</b>';
+      }
+
+      if (cmd === 'textit' || cmd === 'emph') {
+        return '<i>' + readArg(depth + 1) + '</i>';
       }
 
       if (UNWRAP_CMDS[cmd]) {
@@ -798,6 +1029,11 @@
           if (pos < len && src.charAt(pos) === '}') pos++;
           continue;
         }
+        if (ch === '&') {
+          pos++;
+          out += alignDepth > 0 ? ' ' : '&amp;';
+          continue;
+        }
         if (ch === '^') {
           pos++;
           out += '<sup>' + readArg(depth + 1) + '</sup>';
@@ -809,6 +1045,7 @@
           continue;
         }
         if (ch === '\\') {
+          if (depth >= MAX_DEPTH) { pos++; out += '\\'; continue; }
           out += parseCommand(depth);
           continue;
         }
@@ -818,7 +1055,8 @@
       return out;
     }
 
-    return parseSeq(null, 0).replace(/[ \t]{2,}/g, ' ').trim();
+    var rendered = parseSeq(null, 0).replace(/[ \t]{2,}/g, ' ').replace(/\s*<br>\s*/g, '<br>').trim();
+    return truncated ? rendered + '\u2026' : rendered;
   }
 
   return {

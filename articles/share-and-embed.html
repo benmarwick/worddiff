@@ -92,7 +92,8 @@ or R Markdown documents, and Shiny apps.</p>
 <div class="section level2">
 <h2 id="save-a-single-html-file-to-share">Save a single HTML file to share<a class="anchor" aria-label="anchor" href="#save-a-single-html-file-to-share"></a>
 </h2>
-<p><code><a href="../reference/diff_save.html">diff_save()</a></code> bundles the diff data, CSS and JavaScript
+<p><code><a href="../reference/diff_save.html">diff_save()</a></code> bundles the diff data, CSS and all
+plain-JavaScript modules (including <code>worddiff-quarto.js</code>)
 into one self-contained HTML file that opens offline in any browser
 without R:</p>
 <div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
@@ -103,17 +104,25 @@ without R:</p>
 <span><span class="va">out</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempfile</a></span><span class="op">(</span>fileext <span class="op">=</span> <span class="st">".html"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/diff_save.html">diff_save</a></span><span class="op">(</span><span class="va">w</span>, <span class="va">out</span>, title <span class="op">=</span> <span class="st">"Chapter revision"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/file.info.html" class="external-link">file.size</a></span><span class="op">(</span><span class="va">out</span><span class="op">)</span></span>
-<span><span class="co">#&gt; [1] 283436</span></span></code></pre></div>
+<span><span class="co">#&gt; [1] 317694</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/unlink.html" class="external-link">unlink</a></span><span class="op">(</span><span class="va">out</span><span class="op">)</span></span></code></pre></div>
 <p>In the interactive <code><a href="../reference/word_diff.html">word_diff()</a></code> viewer, the <strong>Save
 HTML</strong> button writes the current comparison the same way.</p>
 <p>What travels inside the saved file:</p>
 <ul>
 <li>Split, unified and track-changes views, wrap, ignore-whitespace,
 colour-blind palette, theme switching and keyboard navigation.</li>
-<li>Meaning-check <strong>rules</strong>, moved-text links, Hide
-cosmetic filtering, and citation/cross-reference/code-chunk <strong>risk
-flags</strong> (including the <code>.bib</code> keys discovered when the
-diff was built).</li>
+<li>Meaning-check <strong>rules</strong> (with clickable trigger words),
+moved-text links, and <strong>Hide cosmetic</strong> (<code>f</code>)
+filtering.</li>
+<li>The Quarto document helpers from <code>worddiff-quarto.js</code> and
+<code>worddiff-risk.js</code>: <strong>prose-only word count and
+delta</strong>, clickable <strong>section outline</strong>
+(<code>o</code>), <strong>rendered math equation preview</strong>, the
+full <strong>risk-flag suite</strong> (with the <code>.bib</code> keys,
+missing-image status and figure previews captured when the diff was
+built), and <strong>Side by side / Swipe</strong> visual image
+diffs.</li>
 <li>The optional local NLI meaning <strong>model</strong> does not
 travel in the file—it runs only inside <code><a href="../reference/word_diff.html">word_diff()</a></code>.</li>
 </ul>
@@ -189,9 +198,9 @@ unwrapped)</td>
 </tbody>
 </table>
 <p>When several diffs appear on the same page, keyboard shortcuts
-(<code>n</code>, <code>p</code>, <code>u</code>, <code>m</code>,
-<code>r</code>, <code>f</code>) go only to the widget you last clicked
-or focused.</p>
+(<code>n</code>, <code>p</code>, <code>u</code>, <code>o</code>,
+<code>m</code>, <code>r</code>, <code>f</code>) go only to the widget
+you last clicked or focused.</p>
 </div>
 <div class="section level2">
 <h2 id="embed-in-a-shiny-app">Embed in a Shiny app<a class="anchor" aria-label="anchor" href="#embed-in-a-shiny-app"></a>

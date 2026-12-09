@@ -12,8 +12,9 @@ or R Markdown documents, and Shiny apps.
 ## Save a single HTML file to share
 
 [`diff_save()`](https://benmarwick.github.io/worddiff/reference/diff_save.md)
-bundles the diff data, CSS and JavaScript into one self-contained HTML
-file that opens offline in any browser without R:
+bundles the diff data, CSS and all plain-JavaScript modules (including
+`worddiff-quarto.js`) into one self-contained HTML file that opens
+offline in any browser without R:
 
 ``` r
 
@@ -24,7 +25,8 @@ w <- diff_texts(old, new, filename = "chapter.qmd")
 out <- tempfile(fileext = ".html")
 diff_save(w, out, title = "Chapter revision")
 file.size(out)
-#> [1] 283436
+#> [1] 317694
+unlink(out)
 ```
 
 In the interactive
@@ -36,9 +38,14 @@ What travels inside the saved file:
 
 - Split, unified and track-changes views, wrap, ignore-whitespace,
   colour-blind palette, theme switching and keyboard navigation.
-- Meaning-check **rules**, moved-text links, Hide cosmetic filtering,
-  and citation/cross-reference/code-chunk **risk flags** (including the
-  `.bib` keys discovered when the diff was built).
+- Meaning-check **rules** (with clickable trigger words), moved-text
+  links, and **Hide cosmetic** (`f`) filtering.
+- The Quarto document helpers from `worddiff-quarto.js` and
+  `worddiff-risk.js`: **prose-only word count and delta**, clickable
+  **section outline** (`o`), **rendered math equation preview**, the
+  full **risk-flag suite** (with the `.bib` keys, missing-image status
+  and figure previews captured when the diff was built), and **Side by
+  side / Swipe** visual image diffs.
 - The optional local NLI meaning **model** does not travel in the
   file—it runs only inside
   [`word_diff()`](https://benmarwick.github.io/worddiff/reference/word_diff.md).
@@ -81,7 +88,7 @@ and
 | `height`, `width` | Widget dimensions passed to [`htmlwidgets::createWidget()`](https://rdrr.io/pkg/htmlwidgets/man/createWidget.html) |
 
 When several diffs appear on the same page, keyboard shortcuts (`n`,
-`p`, `u`, `m`, `r`, `f`) go only to the widget you last clicked or
+`p`, `u`, `o`, `m`, `r`, `f`) go only to the widget you last clicked or
 focused.
 
 ## Embed in a Shiny app

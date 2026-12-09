@@ -10,9 +10,9 @@
 <script src="deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet">
 <link href="deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet">
 <script src="deps/headroom-0.11.0/headroom.min.js"></script><script src="deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="deps/search-1.0.0/fuse.min.js"></script><script src="deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="pkgdown.js"></script><meta property="og:title" content="worddiff — Word-level side-by-side git diffs for R">
-<meta name="description" content="Word-level, side-by-side git diffs of Quarto, R Markdown, Markdown, R, YAML, BibTeX and LaTeX files, with three-way conflicts, checkpoints, risk flags and optional local meaning checks.
+<meta name="description" content="Word-level, side-by-side git diffs of Quarto, R Markdown, Markdown, R, YAML, BibTeX and LaTeX files in RStudio and Positron, with three-way conflicts, checkpoints, Quarto document risk checks, prose word counts, section outline, visual image diffs and optional local meaning checks.
 ">
-<meta property="og:description" content="Word-level, side-by-side git diffs of Quarto, R Markdown, Markdown, R, YAML, BibTeX and LaTeX files, with three-way conflicts, checkpoints, risk flags and optional local meaning checks.
+<meta property="og:description" content="Word-level, side-by-side git diffs of Quarto, R Markdown, Markdown, R, YAML, BibTeX and LaTeX files in RStudio and Positron, with three-way conflicts, checkpoints, Quarto document risk checks, prose word counts, section outline, visual image diffs and optional local meaning checks.
 ">
 </head>
 <body>
@@ -76,11 +76,11 @@
   <main id="main" class="col-md-9"><div class="section level1">
 <div class="page-header"><h1 id="worddiff">worddiff<a class="anchor" aria-label="anchor" href="#worddiff"></a>
 </h1></div>
-<p>See exactly which words changed in a file, between any two points in its git history, without leaving RStudio.</p>
+<p>See exactly which words changed in a file, between any two points in its git history, without leaving RStudio or Positron.</p>
 <div class="float">
 <img src="reference/figures/split.png" alt="Split view of a Quarto chapter: last commit against the working tree"><div class="figcaption">Split view of a Quarto chapter: last commit against the working tree</div>
 </div>
-<p>worddiff shows every line of both versions side by side. Changed lines are tinted, and the words that changed inside them are highlighted, so a one-line paragraph that gained four words shows those four words, not a whole red line and a whole green line. It is built for the files R users write: <code>.R</code>, <code>.qmd</code>, <code>.Rmd</code>, <code>.md</code>, <code>.yml</code>, <code>.bib</code> and <code>.tex</code>, with syntax colouring for each.</p>
+<p>worddiff shows every line of both versions side by side. Changed lines are tinted, and the words that changed inside them are highlighted, so a one-line paragraph that gained four words shows those four words, not a whole red line and a whole green line. It is built for the files R users write: <code>.R</code>, <code>.qmd</code>, <code>.Rmd</code>, <code>.md</code>, <code>.yml</code>, <code>.bib</code> and <code>.tex</code> (with syntax colouring for each), plus visual diffs for figure images and optional <code>.docx</code> diffs when pandoc is installed.</p>
 <div class="section level2">
 <h2 id="install">Install<a class="anchor" aria-label="anchor" href="#install"></a>
 </h2>
@@ -105,7 +105,35 @@
 <code class="sourceCode R"><span><span class="fu"><a href="reference/checkpoint.html">checkpoint</a></span><span class="op">(</span><span class="op">)</span>                                    <span class="co"># before the edits</span></span>
 <span><span class="fu"><a href="reference/checkpoint.html">checkpoint_files</a></span><span class="op">(</span><span class="op">)</span>                              <span class="co"># which files changed since</span></span>
 <span><span class="fu"><a href="reference/word_diff.html">word_diff</a></span><span class="op">(</span><span class="st">"paper.qmd"</span>, base <span class="op">=</span> <span class="st">"CHECKPOINT"</span><span class="op">)</span>     <span class="co"># what changed in one of them</span></span></code></pre></div>
-<p>In Positron, which has no Addins menu, run <code><a href="reference/word_diff.html">word_diff()</a></code> from the console.</p>
+<p>In the viewer, step through changes with <strong>Keep</strong> (<code>a</code>) and <strong>Undo</strong> (<code>x</code>, with one-click restore via <code>z</code>), spot <strong>Moved text</strong> blocks, mute formatting-only edits with <strong>Hide cosmetic</strong> (<code>f</code>), track progress and export a Markdown or JSON audit record from <strong>Review</strong>, or expand the viewer with <strong>Full screen</strong> and <strong>Pop out</strong>.</p>
+<p>In Positron (which has no Addins menu), run <code><a href="reference/word_diff.html">word_diff()</a></code> from the console—or bind it to a keyboard shortcut in Positron’s <code>keybindings.json</code> (<strong>Preferences: Open Keyboard Shortcuts (JSON)</strong>):</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb4-1"><a href="#cb4-1" tabindex="-1"></a><span class="fu">{</span></span>
+<span id="cb4-2"><a href="#cb4-2" tabindex="-1"></a>  <span class="dt">"key"</span><span class="fu">:</span> <span class="st">"ctrl+alt+d"</span><span class="fu">,</span></span>
+<span id="cb4-3"><a href="#cb4-3" tabindex="-1"></a>  <span class="dt">"command"</span><span class="fu">:</span> <span class="st">"workbench.action.executeCode.console"</span><span class="fu">,</span></span>
+<span id="cb4-4"><a href="#cb4-4" tabindex="-1"></a>  <span class="dt">"when"</span><span class="fu">:</span> <span class="st">"editorTextFocus"</span><span class="fu">,</span></span>
+<span id="cb4-5"><a href="#cb4-5" tabindex="-1"></a>  <span class="dt">"args"</span><span class="fu">:</span> <span class="fu">{</span> <span class="dt">"langId"</span><span class="fu">:</span> <span class="st">"r"</span><span class="fu">,</span> <span class="dt">"code"</span><span class="fu">:</span> <span class="st">"worddiff::word_diff()"</span><span class="fu">,</span> <span class="dt">"focus"</span><span class="fu">:</span> <span class="kw">false</span> <span class="fu">}</span></span>
+<span id="cb4-6"><a href="#cb4-6" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
+<div class="section level3">
+<h3 id="quarto-and-academic-document-diff-suite">Quarto and academic document diff suite<a class="anchor" aria-label="anchor" href="#quarto-and-academic-document-diff-suite"></a>
+</h3>
+<p>For <code>.qmd</code>, <code>.Rmd</code>, <code>.md</code> and <code>.tex</code> manuscripts, worddiff adds document-aware navigation and checks directly inside the diff:</p>
+<ul>
+<li>
+<strong>Prose word count</strong>: the status bar reports prose-only word counts and deltas, skipping YAML headers, code chunks, inline code, HTML comments and div fences.</li>
+<li>
+<strong>Section outline (<code>o</code>)</strong>: a clickable strip of document headings with change counts and high-risk badges for quick navigation across long chapters.</li>
+<li>
+<strong>Risk flags (<code>r</code> / <code>R</code>)</strong>: inline badges and a filterable <strong>Risks</strong> panel (<code>All</code> / <code>High only</code>) catch missing citations against <code>.bib</code> files, broken cross-references or removed labels, executable code-chunk and option edits, inline <code>`r ...`</code> expressions replaced with hardcoded values, YAML execution or bibliography changes, equation sign/relation flips (with a rendered math preview modal), pipe-table structure or cell edits, figure caption/path edits and missing local images (with an inline figure comparison modal), and broken footnotes, callouts or Quarto shortcodes.</li>
+<li>
+<strong>Visual image diffs</strong>: changed <code>.png</code>, <code>.jpg</code>, <code>.jpeg</code>, <code>.gif</code>, <code>.webp</code> and <code>.svg</code> files open in a <strong>Side by side</strong> or interactive <strong>Swipe</strong> comparison.</li>
+</ul>
+<div class="float">
+<img src="reference/figures/quarto-suite.png" alt="Quarto diff showing the section outline, prose word count, risk flags and rendered math preview"><div class="figcaption">Quarto diff showing the section outline, prose word count, risk flags and rendered math preview</div>
+</div>
+<div class="float">
+<img src="reference/figures/image-swipe.png" alt="Visual swipe image diff comparing two versions of a figure"><div class="figcaption">Visual swipe image diff comparing two versions of a figure</div>
+</div>
+</div>
 <div class="section level3">
 <h3 id="three-views-of-the-same-change">Three views of the same change<a class="anchor" aria-label="anchor" href="#three-views-of-the-same-change"></a>
 </h3>
@@ -145,6 +173,10 @@
 <h3 id="keys">Keys<a class="anchor" aria-label="anchor" href="#keys"></a>
 </h3>
 <table class="table">
+<colgroup>
+<col width="50%">
+<col width="50%">
+</colgroup>
 <thead><tr>
 <th>Key</th>
 <th>Action</th>
@@ -152,15 +184,44 @@
 <tbody>
 <tr>
 <td>
-<code>n</code> / <code>p</code>
-</td>
+<code>n</code> / <code>p</code> (<code>j</code> / <code>k</code>)</td>
 <td>Next / previous change</td>
+</tr>
+<tr>
+<td>
+<code>Alt+Down</code> / <code>Alt+Up</code>
+</td>
+<td>Next / previous changed file (<code><a href="reference/word_diff.html">word_diff()</a></code>)</td>
+</tr>
+<tr>
+<td><code>a</code></td>
+<td>Keep (mark reviewed) or unmark the current change</td>
+</tr>
+<tr>
+<td>
+<code>x</code> / <code>z</code>
+</td>
+<td>Undo current change on disk / undo last revert (<code><a href="reference/word_diff.html">word_diff()</a></code>)</td>
 </tr>
 <tr>
 <td>
 <code>m</code> / <code>M</code>
 </td>
 <td>Next / previous meaning check</td>
+</tr>
+<tr>
+<td>
+<code>r</code> / <code>R</code>
+</td>
+<td>Next / previous risk flag</td>
+</tr>
+<tr>
+<td><code>o</code></td>
+<td>Show or hide section outline</td>
+</tr>
+<tr>
+<td><code>f</code></td>
+<td>Hide or show cosmetic changes</td>
 </tr>
 <tr>
 <td><code>u</code></td>
@@ -214,7 +275,7 @@
 <div class="section level2">
 <h2 id="how-it-works">How it works<a class="anchor" aria-label="anchor" href="#how-it-works"></a>
 </h2>
-<p>R reads file versions from git (<code>git log --follow</code>, <code>git cat-file</code>) and sends the texts to the browser. A small JavaScript engine in the package does the rest: a Myers line diff, pairing of rewritten lines by similarity, a word diff inside each pair, three-way alignment against the common ancestor, sentence-level meaning rules, and syntax colouring. There are no third-party JavaScript dependencies and no build step. The optional meaning model is downloaded separately, served to the viewer from your user cache folder, and run in a background worker.</p>
+<p>R reads file versions from git (<code>git log --follow</code>, <code>git cat-file</code>) and sends the texts to the browser. A small JavaScript engine in the package does the rest: a Myers line diff, pairing of rewritten lines by similarity, a word diff inside each pair, three-way alignment against the common ancestor, sentence-level meaning rules, Quarto/LaTeX risk checks, prose word counts, section outline, math rendering, and syntax colouring. There are no third-party JavaScript dependencies and no build step. The optional meaning model is downloaded separately, served to the viewer from your user cache folder, and run in a background worker.</p>
 </div>
 <div class="section level2">
 <h2 id="licence">Licence<a class="anchor" aria-label="anchor" href="#licence"></a>
