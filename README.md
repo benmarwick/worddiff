@@ -74,15 +74,21 @@ A purple badge marks a changed sentence whose meaning may have moved: a
 negation added or dropped, an opposite word (*increase* and *decrease*), a
 reversed comparison sign, a hedge removed (*may*, *suggests*), an
 association turned into a cause, a wider quantifier (*some* to *all*), or a
-changed number. Click a badge to see why, and press `m` to step through them.
-This is meant for checking edits by a co-author or an AI assistant.
+changed number. Click a badge—or click directly on the highlighted words in
+the diff—to see why, and press `m` to step through them. This is meant for
+checking edits by a co-author or an AI assistant.
+
+![Meaning popover showing rule and local NLI model explanations on a changed sentence](man/figures/meaning-popover.png)
 
 In the viewer, an optional small model (nli-deberta-v3-xsmall) reads each
 changed pair of sentences both ways and catches rewordings the rules miss.
-It runs on your computer with Transformers.js, so your text is never sent
-anywhere. Download it once (about 120 MB) from the viewer's *Meaning* panel,
-or with `meaning_model_download()`. Both stages are hints to check, not
-verdicts.
+It runs on your computer with Transformers.js v4 (WASM by default, with
+optional WebGPU acceleration via `meaning_model_download(webgpu = TRUE)`), so
+your text is never sent anywhere. Download it once (about 125 MB) from the
+viewer's *Meaning* panel, or with `meaning_model_download()`. Both stages are
+hints to check, not verdicts.
+
+![Meaning checks panel summarising all flagged sentences and local WebGPU model status](man/figures/meaning-panel.png)
 
 ### Keys
 
