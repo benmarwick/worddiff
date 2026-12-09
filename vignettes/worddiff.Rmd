@@ -120,8 +120,9 @@ through the file's commits. Double-click a line on the working-tree side to jump
 to it in the editor. Press Esc, or click **Done**, to close the viewer; the R
 console is busy while it is open.
 
-The viewer only reads from git. It never stages, commits or checks out
-anything.
+The viewer never stages, commits or checks out in git. When comparing the
+working tree, each change offers **Keep** (`a`) and **Undo** (`x`), with
+one-click restore (`z`).
 
 ## Read a change three ways
 
@@ -177,15 +178,17 @@ In the viewer, the **Save HTML** button does the same.
 
 ## Where next
 
-<!-- Link each item to its pkgdown article once the articles are published. -->
-
-- **Review a co-author's changes**: compare your version and theirs against
-  the version you both started from, with conflicting edits marked.
-- **Share and embed diffs**: put diffs in Quarto documents and Shiny apps.
-- **Diffs for prose**: why line diffs fail for writing, and how worddiff pairs
-  rewritten sentences.
-- **Refs, views and keys**: every way to name a version, and every keyboard
-  shortcut.
+- [Review AI and co-author edits](https://benmarwick.github.io/worddiff/articles/review-edits.html):
+  set a checkpoint, step through changed files, keep or undo per change, catch
+  citation/cross-reference/code-chunk risks, export a review record, and
+  compare co-author branches in the three-way view.
+- [Share and embed diffs](https://benmarwick.github.io/worddiff/articles/share-and-embed.html):
+  save standalone HTML files and embed diffs in Quarto documents and Shiny apps.
+- [Refs, views and keys](https://benmarwick.github.io/worddiff/articles/refs-views-keys.html):
+  every way to name a version, every flag and every keyboard shortcut.
+- [Diffs for prose](https://benmarwick.github.io/worddiff/articles/diffs-for-prose.html):
+  why line diffs fail for writing, and how worddiff pairs rewritten sentences,
+  detects moved text and runs local meaning checks.
 
 ```{r cleanup, include = FALSE, eval = has_git}
 unlink(repo, recursive = TRUE)

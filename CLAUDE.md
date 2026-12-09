@@ -129,6 +129,8 @@ time server), which is not a package problem.
   list in the gadget, badges on AI-made commits, keep/undo per change,
   citation/cross-ref/code-chunk risk flags, moved-text & cosmetic filtering,
   and review progress with exportable Markdown/JSON audit records).
-- pkgdown site with five articles (Diataxis: tutorial, how-to, reference,
-  explanation).
-- WebGPU for the model, and Transformers.js v4.
+- pkgdown site built (`_pkgdown.yml`, `.github/workflows/pkgdown.yaml`, and
+  five Diataxis articles: `vignettes/worddiff.Rmd` plus four in
+  `vignettes/articles/`).
+- Ideas not started:
+  - WebGPU for the model, and Transformers.js v4.

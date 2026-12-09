@@ -1,0 +1,58 @@
+url: https://benmarwick.github.io/worddiff/
+
+template:
+  bootstrap: 5
+  light-switch: true
+
+home:
+  title: worddiff — Word-level side-by-side git diffs for R
+  description: >
+    Word-level, side-by-side git diffs of Quarto, R Markdown, Markdown, R,
+    YAML, BibTeX and LaTeX files, with three-way conflicts, checkpoints,
+    risk flags and optional local meaning checks.
+
+navbar:
+  structure:
+    left: [intro, articles, reference, news]
+    right: [search, github, lightswitch]
+
+articles:
+  - title: Tutorial
+    navbar: Tutorial
+    contents:
+      - worddiff
+  - title: How-to guides
+    navbar: How-to guides
+    contents:
+      - articles/review-edits
+      - articles/share-and-embed
+  - title: Reference guide
+    navbar: Reference guide
+    contents:
+      - articles/refs-views-keys
+  - title: Explanation
+    navbar: Explanation
+    contents:
+      - articles/diffs-for-prose
+
+reference:
+  - title: Interactive viewer and addins
+    desc: Browse a file's history interactively in RStudio, Positron or a browser.
+    contents:
+      - word_diff
+      - word_diff_addin
+  - title: Checkpoints
+    desc: Snapshot the working tree before you or an AI assistant make edits.
+    contents:
+      - checkpoint
+  - title: Widgets, sharing and Shiny
+    desc: Build standalone diff widgets, save self-contained HTML or embed in Shiny.
+    contents:
+      - diff_refs
+      - diff_texts
+      - diff_save
+      - worddiff-shiny
+  - title: Meaning checks
+    desc: Manage the optional local entailment model used in the viewer.
+    contents:
+      - meaning-model

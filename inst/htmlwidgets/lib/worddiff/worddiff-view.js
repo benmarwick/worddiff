@@ -746,7 +746,7 @@
       var bibNote = R.bibFiles.length
         ? '<p class="wd-mnote">Citations checked against: ' + esc(R.bibFiles.join(', ')) + '.</p>'
         : '<p class="wd-mnote">No .bib file found for this document; citation keys were not checked against a bibliography.</p>';
-      card.innerHTML = '<h3>Risk flags</h3>' +
+      card.innerHTML = '<div class="wd-help-title" role="heading" aria-level="3">Risk flags</div>' +
         '<p class="wd-mnote">Citations, cross-references and executable code chunks touched by these edits. Press <b>r</b> / <b>R</b> to step through them.</p>' +
         list + bibNote +
         '<button type="button" class="wd-btn" data-act="rpanel-close">Close</button>';
@@ -902,7 +902,7 @@
     }
 
     function panelHtml() {
-      var M = state.mean, h = '<h3>Meaning checks</h3>' +
+      var M = state.mean, h = '<div class="wd-help-title" role="heading" aria-level="3">Meaning checks</div>' +
         '<p class="wd-mintro">Changed sentences whose meaning may have moved. These are hints to check, not verdicts.</p>' +
         '<p>' + btn('meaning-toggle', 'Show checks in the diff', state.meanOn, 'Show or hide the badges') + '</p>';
       if (M && state.meanOn) {
@@ -1016,7 +1016,7 @@
         '<div class="wd-ruler" aria-hidden="true">' + rulerHtml() + '</div></div>' +
         '<div class="wd-status">' + statusHtml() + '</div>' +
         '<div class="wd-help" hidden role="dialog" aria-label="Keyboard shortcuts"><div class="wd-help-card">' +
-        '<h3>Keyboard</h3><dl>' +
+        '<div class="wd-help-title" role="heading" aria-level="3">Keyboard</div><dl>' +
         '<dt>n / p</dt><dd>Next / previous change</dd>' +
         (state.mode === 'two' ? '<dt>a</dt><dd>Keep (mark reviewed) current change</dd>' : '') +
         (canUndoDisk() ? '<dt>x</dt><dd>Undo current change on disk</dd><dt>z</dt><dd>Restore last undone change</dd>' : '') +
