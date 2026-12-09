@@ -45,6 +45,21 @@ diff_texts(
 )
 ```
 
+## Prose-only word counts
+
+A raw word count on a Quarto or LaTeX file counts YAML keys, chunk code, URLs
+and command names alongside your prose. In `.qmd`, `.Rmd`, `.md` and `.tex`
+diffs, `worddiff-quarto.js` computes a **prose-only word count and delta**
+shown in the status bar (`Prose: 103 → 112 (+9)`):
+
+- In Quarto and Markdown, it skips YAML front matter, fenced code blocks,
+  inline code spans, HTML comments, Quarto div fences (`:::`), attribute
+  blocks (`{#sec-id .unnumbered}`) and Markdown link URLs (keeping the visible
+  link text).
+- In LaTeX, it skips `%` comments, verbatim/code environments, preamble and
+  citation/label commands while counting prose words inside the text and
+  section titles.
+
 ## Moved text and cosmetic noise
 
 Two structural heuristics run on top of the block list in two-way diffs:
@@ -57,6 +72,17 @@ Two structural heuristics run on top of the block list in two-way diffs:
   spacing, hard line-wrapping or typographic quotes and dashes (`"` vs `“`,
   `--` vs `–`). Toggling **Hide cosmetic** (`f`) mutes those blocks into calm
   context text without removing lines or breaking line-number continuity.
+
+## Rendered math equation preview
+
+Raw LaTeX diffs are hard to read when an equation gains a fraction or flips a
+sign. Whenever an inline or display math expression (`$...$`, `$$...$$`,
+`\[...\]` or `\begin{equation}`/`align`) changes, worddiff flags the block and
+offers a clickable preview chip. Clicking it opens a side-by-side **Before /
+After** modal rendered by a zero-dependency LaTeX-to-HTML formatter built into
+`worddiff-quarto.js` (supporting fractions, roots, superscripts/subscripts,
+Greek letters, accents, operators and aligned lines), with the raw TeX shown
+underneath—no MathJax or KaTeX download required.
 
 ## How meaning checks work
 
@@ -80,18 +106,31 @@ block, and checked by deterministic rules for:
 - edited numbers.
 
 Because these rules are pure JavaScript, they run instantly in `word_diff()`,
-`diff_refs()`, knitted Quarto documents and saved HTML files.
+`diff_refs()`, knitted Quarto documents and saved HTML files. Click either the
+purple badge in the gutter **or directly on the highlighted trigger words or
+changed sentence** in the diff to open the explanation popover without moving
+your eyes back to the margin.
 
-### Stage 2: Optional local entailment model
+### Stage 2: Optional local entailment model (Transformers.js v4 & WebGPU)
 
 Exact-word rules miss paraphrases and subtle rewordings ("tenants moved out
 less often" vs "turnover fell"). In the interactive `word_diff()` gadget, you
 can optionally download a small natural-language inference model
-(`Xenova/nli-deberta-v3-xsmall`, ~120 MB) into `meaning_model_dir()` with
-`meaning_model_download()`.
+(`Xenova/nli-deberta-v3-xsmall`, ~125 MB for the default quantized WASM
+weights) into `meaning_model_dir()` with `meaning_model_download()`.
 
-When enabled, the model runs locally inside a Web Worker via Transformers.js
-and ONNX Runtime Web—**no text ever leaves your computer**. For every changed
+When enabled, the model runs locally inside a Web Worker via **Transformers.js
+v4** and ONNX Runtime Web—**no text ever leaves your computer**. On machines
+with a WebGPU-capable browser and GPU, you can also download optional WebGPU
+weights:
+
+```{r, eval = FALSE}
+meaning_model_download(webgpu = TRUE)    # fp16 weights (Apple Silicon, RTX 20+)
+meaning_model_download(webgpu = "q4")    # q4 weights (all WebGPU GPUs)
+```
+
+If WebGPU is unavailable or fails its self-check on a given machine, the worker
+falls back automatically to the local WASM (`q8`) weights. For every changed
 sentence pair $(A, B)$, the model scores both directions:
 
 - $A \Rightarrow B$ and $B \Rightarrow A$: **same meaning** (paraphrase),

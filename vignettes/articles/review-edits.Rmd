@@ -39,8 +39,8 @@ word_diff(base = "CHECKPOINT")
 Opening `word_diff(base = "CHECKPOINT")` opens the **Changed** bar across the
 top of the viewer, listing every added (`A`), modified (`M`), deleted (`D`) and
 renamed (`R`) file since the checkpoint. Switching files keeps `Checkpoint` on
-the left so you can step straight through the whole batch with **Prev** and
-**Next**.
+the left so you can step straight through the whole batch with **Prev** /
+**Next** or `Alt+Up` / `Alt+Down`.
 
 Commits in git history that were authored or co-authored by AI assistants
 (detected from trailers such as `Co-Authored-By`, bot accounts, or generation
@@ -60,24 +60,48 @@ stepping to it with `n` and `p`—reveals two inline actions:
   line endings and trailing newlines. Press `z` or click **Undo revert** to
   restore the exact previous bytes on disk.
 
-### Catch citation, cross-reference and code-chunk risks
+### Catch document risks with the Quarto risk suite
 
 For Quarto, R Markdown, Markdown and LaTeX files, worddiff automatically checks
-each changed block for three high-impact risks:
+each changed block across eleven academic-manuscript risk categories:
 
 - **Citations**: added keys are checked against `.bib` files declared in YAML
-  front matter, `_quarto.yml`, LaTeX `\bibliography{}` commands or the
-  repository; missing keys are flagged in red.
-- **Cross-references**: added `@fig-`, `@tbl-`, `@sec-`, `\ref{}` or `\@ref()`
-  targets with no matching label in the document—and removed labels still
-  referenced elsewhere—are flagged in red.
+  front matter, `_quarto.yml`, LaTeX `\bibliography{}` / `\addbibresource{}`
+  commands or the repository; missing keys are flagged as high severity (`!`).
+- **Cross-references**: added `@fig-`, `@tbl-`, `@sec-`, `@eq-`, `\ref{}` or
+  `\@ref()` targets with no matching label—and removed labels still referenced
+  elsewhere—are flagged as high severity.
 - **Code chunks**: edits inside executable chunks (`{r}`, `{python}`, etc.) are
-  flagged, and changes to execution options such as `#| eval: false` are
-  elevated to high severity.
+  flagged, and changes to execution options (`eval`, `cache`, `error`,
+  `include`, `freeze`) are elevated to high severity.
+- **Inline code guard**: flags edited inline executable expressions (such as
+  <code>&#96;r round(mean(x), 1)&#96;</code>) and raises a high-severity alert if an inline
+  expression is removed or replaced with a hardcoded literal number.
+- **YAML front-matter & execution policy**: flags edited metadata keys and
+  elevates changes to execution or bibliography keys (`execute`, `eval`,
+  `freeze`, `cache`, `error`, `bibliography`, `csl`, `engine`, `filters`) to
+  high severity.
+- **Math & equations**: flags edited inline or display LaTeX equations, elevates
+  sign or relation flips (`+`/`-`, `<`/`>`, `=`/`\neq`, etc.) to high severity,
+  and lets you click the chip to open a rendered **Before / After** equation
+  preview modal.
+- **Markdown pipe tables**: flags edited numeric/text cells and elevates column
+  count or header-row changes to high severity.
+- **Figures & missing images**: flags changed image paths or caption/alt text,
+  raises a high-severity alert when a referenced local image does not exist on
+  disk, and offers an **inline figure preview**—click the figure risk chip (or
+  **Compare image** in the Risks panel) to open an interactive **Side by side**
+  or **Swipe** comparison of the old and new figure without leaving the `.qmd`
+  diff.
+- **Footnotes, callouts & Quarto shortcodes**: flags undefined footnote
+  references or removed footnote definitions that are still cited (high
+  severity), added/removed/changed Quarto callout blocks (`.callout-note`,
+  `.callout-warning`, etc.), and edited Quarto shortcodes (elevating
+  `{{< include >}}` and `{{< embed >}}` to high severity).
 
 ```{r risk-demo, eval = has_git}
-repo <- file.path(tempdir(), "worddiff-risk-demo")
-dir.create(repo, showWarnings = FALSE)
+repo <- tempfile("worddiff-risk-demo-")
+dir.create(repo, showWarnings = FALSE, recursive = TRUE)
 git <- function(...) {
   system2("git", shQuote(c("-C", repo, "-c", "user.name=Demo",
                            "-c", "user.email=demo@example.org", ...)),
@@ -87,30 +111,44 @@ git("init", "-q")
 writeLines(c("@article{smith2020,", "  title = {Field sites},", "  year = {2020}", "}"),
            file.path(repo, "refs.bib"))
 writeLines(c(
-  "---", "title: Study", "bibliography: refs.bib", "---", "",
+  "---", "title: Study", "bibliography: refs.bib", "execute:", "  eval: true", "---", "",
   "# Methods {#sec-methods}", "",
-  "As shown by @smith2020, see @sec-methods.", "",
+  "As shown by @smith2020, mean density was `r round(mean(d$y), 1)` (see @sec-methods).", "",
+  "$$\\hat{y}_i = \\beta_0 - \\beta_1 x_i$$", "",
   "```{r fit-model}", "#| eval: true", "fit <- lm(y ~ x, data = d)", "```"
 ), file.path(repo, "paper.qmd"))
 git("add", ".")
 git("commit", "-q", "-m", "Initial draft")
 
 writeLines(c(
-  "---", "title: Study", "bibliography: refs.bib", "---", "",
+  "---", "title: Study", "bibliography: refs.bib", "execute:", "  eval: false", "---", "",
   "# Methods {#sec-methods}", "",
-  "As shown by @smith2020 and @hallucinated2025, see @fig-missing.", "",
+  "As shown by @smith2020 and @hallucinated2025, mean density was 14.8 (see @fig-missing).", "",
+  "$$\\hat{y}_i = \\beta_0 + \\beta_1 x_i$$", "",
   "```{r fit-model}", "#| eval: false", "fit <- lm(y ~ x + z, data = d)", "```"
 ), file.path(repo, "paper.qmd"))
 
-diff_refs(file.path(repo, "paper.qmd"), height = 390)
+diff_refs(file.path(repo, "paper.qmd"), height = 430)
 ```
 
 ```{r risk-cleanup, include = FALSE, eval = has_git}
 unlink(repo, recursive = TRUE)
 ```
 
-Press `r` and `R` to jump between risk flags, or click **Risks** in the toolbar
-to inspect every flag alongside the `.bib` files that were checked.
+Press `r` and `R` to jump between risk flags, press `o` to toggle the clickable
+section **Outline** strip, or click **Risks** in the toolbar to inspect every
+flag alongside the `.bib` files that were checked. Inside the Risks panel, use
+the **All / High only** toggle to focus on high-severity flags first.
+
+### Visual image diffs and Word (`.docx`) drafts
+
+When a git commit or working-tree edit changes a figure file (`.png`, `.jpg`,
+`.jpeg`, `.gif`, `.webp` or `.svg`), selecting that file opens a visual diff
+with **Side by side** cards (including byte sizes) and an interactive **Swipe**
+slider so you can inspect subtle changes in axes, annotations or curves. If a
+co-author sends back a `.docx` manuscript and pandoc is installed on your
+machine, worddiff also converts each version to Markdown on the fly in a
+temporary folder so you can diff it side by side.
 
 ### Spot moved text and hide cosmetic noise
 

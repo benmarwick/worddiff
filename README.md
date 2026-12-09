@@ -1,7 +1,7 @@
 # worddiff
 
 See exactly which words changed in a file, between any two points in its git
-history, without leaving RStudio.
+history, without leaving RStudio or Positron.
 
 ![Split view of a Quarto chapter: last commit against the working tree](man/figures/split.png)
 
@@ -9,8 +9,9 @@ worddiff shows every line of both versions side by side. Changed lines are
 tinted, and the words that changed inside them are highlighted, so a
 one-line paragraph that gained four words shows those four words, not a whole
 red line and a whole green line. It is built for the files R users write:
-`.R`, `.qmd`, `.Rmd`, `.md`, `.yml`, `.bib` and `.tex`, with syntax colouring
-for each.
+`.R`, `.qmd`, `.Rmd`, `.md`, `.yml`, `.bib` and `.tex` (with syntax colouring
+for each), plus visual diffs for figure images and optional `.docx` diffs when
+pandoc is installed.
 
 ## Install
 
@@ -49,7 +50,49 @@ checkpoint_files()                              # which files changed since
 word_diff("paper.qmd", base = "CHECKPOINT")     # what changed in one of them
 ```
 
-In Positron, which has no Addins menu, run `word_diff()` from the console.
+In the viewer, step through changes with **Keep** (`a`) and **Undo** (`x`,
+with one-click restore via `z`), spot **Moved text** blocks, mute
+formatting-only edits with **Hide cosmetic** (`f`), track progress and export a
+Markdown or JSON audit record from **Review**, or expand the viewer with
+**Full screen** and **Pop out**.
+
+In Positron (which has no Addins menu), run `word_diff()` from the console—or
+bind it to a keyboard shortcut in Positron's `keybindings.json` (**Preferences:
+Open Keyboard Shortcuts (JSON)**):
+
+```json
+{
+  "key": "ctrl+alt+d",
+  "command": "workbench.action.executeCode.console",
+  "when": "editorTextFocus",
+  "args": { "langId": "r", "code": "worddiff::word_diff()", "focus": false }
+}
+```
+
+### Quarto and academic document diff suite
+
+For `.qmd`, `.Rmd`, `.md` and `.tex` manuscripts, worddiff adds document-aware
+navigation and checks directly inside the diff:
+
+- **Prose word count**: the status bar reports prose-only word counts and
+  deltas, skipping YAML headers, code chunks, inline code, HTML comments and
+  div fences.
+- **Section outline (`o`)**: a clickable strip of document headings with change
+  counts and high-risk badges for quick navigation across long chapters.
+- **Risk flags (`r` / `R`)**: inline badges and a filterable **Risks** panel
+  (`All` / `High only`) catch missing citations against `.bib` files, broken
+  cross-references or removed labels, executable code-chunk and option edits,
+  inline `` `r ...` `` expressions replaced with hardcoded values, YAML
+  execution or bibliography changes, equation sign/relation flips (with a
+  rendered math preview modal), pipe-table structure or cell edits, figure
+  caption/path edits and missing local images (with an inline figure comparison
+  modal), and broken footnotes, callouts or Quarto shortcodes.
+- **Visual image diffs**: changed `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` and
+  `.svg` files open in a **Side by side** or interactive **Swipe** comparison.
+
+![Quarto diff showing the section outline, prose word count, risk flags and rendered math preview](man/figures/quarto-suite.png)
+
+![Visual swipe image diff comparing two versions of a figure](man/figures/image-swipe.png)
 
 ### Three views of the same change
 
@@ -94,8 +137,14 @@ hints to check, not verdicts.
 
 | Key | Action |
 | --- | --- |
-| `n` / `p` | Next / previous change |
+| `n` / `p` (`j` / `k`) | Next / previous change |
+| `Alt+Down` / `Alt+Up` | Next / previous changed file (`word_diff()`) |
+| `a` | Keep (mark reviewed) or unmark the current change |
+| `x` / `z` | Undo current change on disk / undo last revert (`word_diff()`) |
 | `m` / `M` | Next / previous meaning check |
+| `r` / `R` | Next / previous risk flag |
+| `o` | Show or hide section outline |
+| `f` | Hide or show cosmetic changes |
 | `u` | Split, unified, track changes |
 | `s` | Swap the two sides |
 | `[` `]` | Move Base back / forward one commit |
@@ -116,7 +165,8 @@ R reads file versions from git (`git log --follow`, `git cat-file`) and
 sends the texts to the browser. A small JavaScript engine in the package
 does the rest: a Myers line diff, pairing of rewritten lines by similarity,
 a word diff inside each pair, three-way alignment against the common
-ancestor, sentence-level meaning rules, and syntax colouring. There are no
+ancestor, sentence-level meaning rules, Quarto/LaTeX risk checks, prose word
+counts, section outline, math rendering, and syntax colouring. There are no
 third-party JavaScript dependencies and no build step. The optional meaning
 model is downloaded separately, served to the viewer from your user cache
 folder, and run in a background worker.
