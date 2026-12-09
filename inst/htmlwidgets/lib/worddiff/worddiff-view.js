@@ -636,7 +636,11 @@
       var m = payload.meaning;
       return !!(Meaning && m && m.status === 'ready' && m.base && prefs.meaningModel !== false);
     }
-    function controller() { return modelWanted() ? Meaning.model(payload.meaning.base) : null; }
+    function controller() {
+      if (!modelWanted()) return null;
+      var m = payload.meaning;
+      return Meaning.model(m.base, { model: m.model, dtypes: m.dtypes });
+    }
 
     function subscribeModel() {
       var ctl = controller();
@@ -960,8 +964,9 @@
           return '<p class="wd-merr">The model could not start: ' + esc(ctl.message) + '. The rules still run.</p>';
         default:
           var w = ctl.waiting(), read = state.mean ? state.mean.items.filter(function (it) { return it.model; }).length : 0;
+          var dev = ctl.device === 'webgpu' ? ' (WebGPU)' : '';
           return '<p>Model on: ' + (w ? 'reading ' + w + ' more sentence pair' + (w === 1 ? '' : 's') + '\u2026'
-            : 'read ' + read + ' sentence pair' + (read === 1 ? '' : 's') + ' here.') + '</p>' +
+            : 'read ' + read + ' sentence pair' + (read === 1 ? '' : 's') + ' here' + dev + '.') + '</p>' +
             '<button type="button" class="wd-btn" data-act="mdl-off">Turn the model off</button>';
       }
     }

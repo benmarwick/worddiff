@@ -12,7 +12,7 @@ meaning_model_dir()
 
 meaning_model_status()
 
-meaning_model_download(force = FALSE, quiet = FALSE)
+meaning_model_download(force = FALSE, quiet = FALSE, webgpu = FALSE)
 
 meaning_model_remove()
 }
@@ -20,11 +20,21 @@ meaning_model_remove()
 \item{force}{Download again even if the files are already present.}
 
 \item{quiet}{Suppress progress messages.}
+
+\item{webgpu}{Optional WebGPU weights to download alongside the default
+quantized WASM weights: \code{FALSE} (default, WASM \code{q8} only, ~125 MB),
+\code{TRUE} or \code{"fp16"} (adds \code{model_fp16.onnx}, ~143 MB, for GPUs with
+\code{shader-f16} such as Apple Silicon or RTX 20+), \code{"q4"} (adds
+\code{model_q4.onnx}, ~230 MB, works on all WebGPU GPUs), or \code{"fp32"} (adds
+\code{model.onnx}, ~284 MB, works on all WebGPU GPUs). The worker always falls
+back automatically to WASM (\code{q8}) if WebGPU is unavailable or fails its
+self-check.}
 }
 \value{
 \code{meaning_model_download()} returns the model folder, invisibly.
 \code{meaning_model_status()} returns a list with \code{ready} (\code{TRUE} when every
-required file is present), \code{dir}, \code{files} (a data frame of files,
+required file is present), \code{webgpu} (\code{TRUE} when fp16 WebGPU weights are
+also present), \code{dir}, \code{files} (a data frame of files,
 whether each is present and its size in bytes) and \code{size} (total bytes).
 \code{meaning_model_dir()} returns the folder path. \code{meaning_model_remove()}
 returns \code{TRUE}, invisibly, if the folder is gone.
@@ -54,7 +64,8 @@ unsure, and it reads English only.
 To fetch the files from a mirror, set
 \code{options(worddiff.meaning_cdn = , worddiff.meaning_hub = )} to the base
 URLs that stand in for jsDelivr's Transformers.js folder and the model's
-Hugging Face folder.
+Hugging Face folder (and optionally \code{worddiff.meaning_ort_cdn} for ONNX
+Runtime Web; when unset, it follows \code{worddiff.meaning_cdn}).
 }
 \section{Licences}{
 

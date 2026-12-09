@@ -23,13 +23,23 @@
 #' To fetch the files from a mirror, set
 #' `options(worddiff.meaning_cdn = , worddiff.meaning_hub = )` to the base
 #' URLs that stand in for jsDelivr's Transformers.js folder and the model's
-#' Hugging Face folder.
+#' Hugging Face folder (and optionally `worddiff.meaning_ort_cdn` for ONNX
+#' Runtime Web; when unset, it follows `worddiff.meaning_cdn`).
 #'
 #' @param force Download again even if the files are already present.
 #' @param quiet Suppress progress messages.
+#' @param webgpu Optional WebGPU weights to download alongside the default
+#'   quantized WASM weights: `FALSE` (default, WASM `q8` only, ~125 MB),
+#'   `TRUE` or `"fp16"` (adds `model_fp16.onnx`, ~143 MB, for GPUs with
+#'   `shader-f16` such as Apple Silicon or RTX 20+), `"q4"` (adds
+#'   `model_q4.onnx`, ~230 MB, works on all WebGPU GPUs), or `"fp32"` (adds
+#'   `model.onnx`, ~284 MB, works on all WebGPU GPUs). The worker always falls
+#'   back automatically to WASM (`q8`) if WebGPU is unavailable or fails its
+#'   self-check.
 #' @return `meaning_model_download()` returns the model folder, invisibly.
 #'   `meaning_model_status()` returns a list with `ready` (`TRUE` when every
-#'   required file is present), `dir`, `files` (a data frame of files,
+#'   required file is present), `webgpu` (`TRUE` when fp16 WebGPU weights are
+#'   also present), `dir`, `files` (a data frame of files,
 #'   whether each is present and its size in bytes) and `size` (total bytes).
 #'   `meaning_model_dir()` returns the folder path. `meaning_model_remove()`
 #'   returns `TRUE`, invisibly, if the folder is gone.
@@ -47,25 +57,47 @@
 #' @name meaning-model
 NULL
 
-MEANING_TRANSFORMERS <- "3.8.1"
+MEANING_TRANSFORMERS <- "4.3.2"
+MEANING_ORT <- "1.31.0-dev.20260914-8d85527a0"
 MEANING_MODEL <- "nli-deberta-v3-xsmall"
 
-meaning_files <- function() {
-  cdn <- getOption("worddiff.meaning_cdn",
-                   paste0("https://cdn.jsdelivr.net/npm/@huggingface/transformers@", MEANING_TRANSFORMERS, "/dist/"))
+meaning_webgpu_file <- function(webgpu) {
+  if (isFALSE(webgpu) || is.null(webgpu) || identical(webgpu, "none")) return(NULL)
+  if (isTRUE(webgpu) || identical(webgpu, "fp16")) return("onnx/model_fp16.onnx")
+  if (identical(webgpu, "q4")) return("onnx/model_q4.onnx")
+  if (identical(webgpu, "fp32")) return("onnx/model.onnx")
+  stop("`webgpu` must be FALSE, TRUE, \"fp16\", \"q4\", or \"fp32\".", call. = FALSE)
+}
+
+meaning_files <- function(webgpu = FALSE) {
+  cdn_opt <- getOption("worddiff.meaning_cdn", NULL)
+  cdn <- cdn_opt %||% paste0("https://cdn.jsdelivr.net/npm/@huggingface/transformers@", MEANING_TRANSFORMERS, "/dist/")
+  ort_cdn <- getOption("worddiff.meaning_ort_cdn",
+                       cdn_opt %||% paste0("https://cdn.jsdelivr.net/npm/onnxruntime-web@", MEANING_ORT, "/dist/"))
   hub <- getOption("worddiff.meaning_hub",
                    paste0("https://huggingface.co/Xenova/", MEANING_MODEL, "/resolve/main/"))
   cdn <- sub("/?$", "/", cdn)
+  ort_cdn <- sub("/?$", "/", ort_cdn)
   hub <- sub("/?$", "/", hub)
-  lib <- c("transformers.min.js", "ort-wasm-simd-threaded.jsep.wasm", "ort-wasm-simd-threaded.jsep.mjs")
+  ort <- c("ort-wasm-simd-threaded.asyncify.wasm", "ort-wasm-simd-threaded.asyncify.mjs")
   mod <- c("config.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json",
            "added_tokens.json", "onnx/model_quantized.onnx")
+  mod_req <- c(TRUE, TRUE, TRUE, FALSE, FALSE, TRUE)
+  wfile <- meaning_webgpu_file(webgpu)
+  if (!is.null(wfile)) {
+    mod <- c(mod, wfile)
+    mod_req <- c(mod_req, TRUE)
+  }
   # The runtime's .mjs loader is saved as .js: browsers only load modules
   # served as JavaScript, and a local server may not know .mjs.
   data.frame(
-    path = c(paste0("lib/", sub("\\.mjs$", ".js", lib)), paste0("models/", MEANING_MODEL, "/", mod)),
-    url = c(paste0(cdn, lib), paste0(hub, mod)),
-    required = c(TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE),
+    path = c("lib/transformers.min.js",
+             paste0("lib/", sub("\\.mjs$", ".js", ort)),
+             paste0("models/", MEANING_MODEL, "/", mod)),
+    url = c(paste0(cdn, "transformers.min.js"),
+            paste0(ort_cdn, ort),
+            paste0(hub, mod)),
+    required = c(TRUE, TRUE, TRUE, mod_req),
     stringsAsFactors = FALSE
   )
 }
@@ -77,25 +109,35 @@ meaning_model_dir <- function() {
             paste0(MEANING_MODEL, "-tfjs-", MEANING_TRANSFORMERS))
 }
 
-#' @rdname meaning-model
-#' @export
-meaning_model_status <- function() {
-  dir <- meaning_model_dir()
-  f <- meaning_files()
-  full <- file.path(dir, f$path)
-  size <- ifelse(file.exists(full), file.size(full), NA_real_)
-  present <- !is.na(size) & size > 0
-  list(ready = all(present[f$required]), dir = dir,
-       files = data.frame(path = f$path, required = f$required, present = present, size = size,
-                          stringsAsFactors = FALSE),
-       size = sum(size, na.rm = TRUE))
+meaning_webgpu_dtypes <- function(dir) {
+  cands <- c(fp16 = "onnx/model_fp16.onnx", q4 = "onnx/model_q4.onnx", fp32 = "onnx/model.onnx")
+  paths <- file.path(dir, paste0("models/", MEANING_MODEL, "/", unname(cands)))
+  ok <- file.exists(paths) & !is.na(file.size(paths)) & file.size(paths) > 0
+  list(dtypes = names(cands)[ok], sizes = ifelse(ok, file.size(paths), 0))
 }
 
 #' @rdname meaning-model
 #' @export
-meaning_model_download <- function(force = FALSE, quiet = FALSE) {
+meaning_model_status <- function() {
   dir <- meaning_model_dir()
-  f <- meaning_files()
+  f <- meaning_files(webgpu = FALSE)
+  full <- file.path(dir, f$path)
+  size <- ifelse(file.exists(full), file.size(full), NA_real_)
+  present <- !is.na(size) & size > 0
+  wg <- meaning_webgpu_dtypes(dir)
+  total <- sum(size, na.rm = TRUE) + sum(wg$sizes)
+  list(ready = all(present[f$required]), webgpu = length(wg$dtypes) > 0L,
+       webgpu_dtypes = wg$dtypes, dir = dir,
+       files = data.frame(path = f$path, required = f$required, present = present, size = size,
+                          stringsAsFactors = FALSE),
+       size = total)
+}
+
+#' @rdname meaning-model
+#' @export
+meaning_model_download <- function(force = FALSE, quiet = FALSE, webgpu = FALSE) {
+  dir <- meaning_model_dir()
+  f <- meaning_files(webgpu = webgpu)
   say <- function(...) if (!quiet) message(...)
   old <- options(timeout = max(900, getOption("timeout", 60)))
   on.exit(options(old), add = TRUE)
@@ -134,8 +176,11 @@ meaning_model_remove <- function() {
 
 # What the viewer needs to know about the model.
 meaning_payload <- function() {
-  list(status = if (meaning_model_status()$ready) "ready" else "absent",
-       base = "worddiff-meaning/", size = "about 120 MB", model = MEANING_MODEL)
+  st <- meaning_model_status()
+  dtypes <- c(st$webgpu_dtypes, "q8")
+  list(status = if (st$ready) "ready" else "absent",
+       base = "worddiff-meaning/", size = "about 125 MB", model = MEANING_MODEL,
+       dtypes = I(dtypes))
 }
 
 # Serve the model folder to the viewer. The folder is created so that the

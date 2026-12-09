@@ -1,5 +1,16 @@
 # worddiff 0.1.0
 
+* **Meaning model upgraded to Transformers.js v4.3.2 with optional WebGPU**:
+  uses the ONNX Runtime Web `.asyncify` runtime with automatic WebGPU
+  acceleration (`meaning_model_download(webgpu = TRUE)` for `fp16` on
+  `shader-f16` GPUs, or `"q4"` / `"fp32"` for all WebGPU GPUs) and automatic
+  fallback to WASM (`q8`). All model requests are locked to the local server.
+* **Viewer usability improvements**: added **Full screen** and **Pop out**
+  (resizable browser window with multi-session keep-alive) buttons in
+  `word_diff()`, wider wrapping commit dropdowns clamped to the viewport,
+  instant custom hover tooltips on commit history circles (ref, date, message,
+  author, AI badge), and clickable meaning-highlighted words/sentences that
+  open the meaning popover directly.
 * **Review progress & exportable record** in `word_diff()`: tracks per-file
   review progress across the session (green `✓` checkmarks and `1 of 2 reviewed`
   summary in the *Changed* bar) and adds a *Review* dialog to inspect summary
