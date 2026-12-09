@@ -18,7 +18,7 @@ Useful links:
 
 }
 \author{
-\strong{Maintainer}: Ben Marwick \email{bmarwick@uw.edu} [copyright holder]
+\strong{Maintainer}: Ben Marwick \email{benmarwick@gmail.com} [copyright holder]
 
 }
 \keyword{internal}

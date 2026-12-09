@@ -3,20 +3,24 @@
 Run from the package root:  python3 tools/meaning-harness/drive.py [outdir]
 Serves the harness with the package's own JS and CSS, then checks rules,
 the stand-in model, the self-check failure path, the download flow and
-keyboard navigation. Screenshots go to outdir (default /tmp/meaning-shots).
+keyboard navigation. Screenshots go to outdir (default meaning-shots in the temp folder).
 """
 import http.server, os, shutil, socketserver, sys, tempfile, threading
 from playwright.sync_api import sync_playwright
 
 pkg = os.path.abspath(os.path.dirname(__file__) + '/../..')
-out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/meaning-shots'
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(tempfile.gettempdir(), 'meaning-shots')
 os.makedirs(out, exist_ok=True)
 serve = tempfile.mkdtemp()
 here = os.path.join(pkg, 'tools', 'meaning-harness')
 shutil.copy(os.path.join(here, 'index.html'), serve)
 for d in ('stub', 'stub-bad'):
     shutil.copytree(os.path.join(here, d), os.path.join(serve, d))
-os.symlink(os.path.join(pkg, 'inst', 'htmlwidgets', 'lib', 'worddiff'), os.path.join(serve, 'lib'))
+lib = os.path.join(pkg, 'inst', 'htmlwidgets', 'lib', 'worddiff')
+try:
+    os.symlink(lib, os.path.join(serve, 'lib'))
+except OSError:  # Windows without symlink rights: copy instead
+    shutil.copytree(lib, os.path.join(serve, 'lib'))
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=serve, **k)

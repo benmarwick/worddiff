@@ -623,6 +623,13 @@
       showItem(list[next]);
     }
 
+    var STAGE = {
+      worker: 'Starting the model worker.',
+      library: 'Loading Transformers.js.',
+      tokenizer: 'Reading the tokenizer.',
+      model: 'Reading the model file.',
+      check: 'Running the self-check.'
+    };
     function modelSectionHtml() {
       var m = payload.meaning, ctl = state.ctl, size = m && m.size ? m.size : 'about 120 MB';
       if (!m || (!hooks.shiny && m.status !== 'ready')) {
@@ -641,7 +648,8 @@
       switch (ctl.state) {
         case 'idle':
         case 'loading':
-          return '<p><span class="wd-spin" aria-hidden="true"></span> Loading the model' + (ctl.progress ? ' (' + Math.round(ctl.progress * 100) + '%)' : '') + '\u2026</p>';
+          return '<p><span class="wd-spin" aria-hidden="true"></span> Loading the model' + (ctl.progress ? ' (' + Math.round(ctl.progress * 100) + '%)' : '') + '\u2026</p>' +
+            (STAGE[ctl.stage] ? '<p class="wd-mmuted">' + STAGE[ctl.stage] + '</p>' : '');
         case 'failed':
           return '<p class="wd-merr">' + esc(ctl.message) + ' The rules still run.</p>';
         case 'error':

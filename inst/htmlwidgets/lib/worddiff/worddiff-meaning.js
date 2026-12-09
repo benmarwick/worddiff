@@ -720,6 +720,7 @@
       var m = ev.data;
       try {
         if (m.type === 'init') {
+          self.postMessage({ type: 'stage', stage: 'library' });
           T = await import(m.lib);
           var env = T.env;
           env.allowRemoteModels = false;
@@ -739,7 +740,9 @@
             Object.keys(seen).forEach(function (f) { loaded += seen[f].loaded; total += seen[f].total; });
             self.postMessage({ type: 'progress', loaded: loaded, total: total });
           };
+          self.postMessage({ type: 'stage', stage: 'tokenizer' });
           tok = await T.AutoTokenizer.from_pretrained(m.model, { progress_callback: progress });
+          self.postMessage({ type: 'stage', stage: 'model' });
           model = await T.AutoModelForSequenceClassification.from_pretrained(m.model, { dtype: m.dtype || 'q8', device: 'wasm', progress_callback: progress });
           var id2 = (model.config && model.config.id2label) || {};
           order = ['contradiction', 'entailment', 'neutral'].map(function (name) {
@@ -748,6 +751,7 @@
             return hit;
           });
           if (order.indexOf(-1) >= 0) throw new Error('the model\u2019s labels are not contradiction, entailment and neutral');
+          self.postMessage({ type: 'stage', stage: 'check' });
           var got = await score(CHECK.map(function (c) { return c[0]; }), CHECK.map(function (c) { return c[1]; }));
           var ok = got.every(function (p, i) { return argmax(p) === CHECK[i][2]; });
           self.postMessage({ type: 'ready', ok: ok, check: got });
@@ -779,6 +783,7 @@
     this.state = 'idle';          // idle, loading, ready, failed, error
     this.message = '';
     this.progress = 0;
+    this.stage = '';              // library, tokenizer, model, check: the step loading is on
     this.cache = new Map();       // key -> { f, b }
     this.pending = new Map();     // key -> { key, a, b }
     this.sent = new Set();
@@ -803,7 +808,7 @@
   Controller.prototype.load = function () {
     if (this.state !== 'idle') return;
     var self = this;
-    this.state = 'loading'; this.progress = 0; this.emit();
+    this.state = 'loading'; this.progress = 0; this.stage = 'worker'; this.emit();
     try {
       var abs = new URL(this.base, (typeof document !== 'undefined' && document.baseURI) || self.location.href).href;
       var src = '(' + (this.opts.workerMain || workerMain).toString() + ')();';
@@ -831,7 +836,10 @@
   };
 
   Controller.prototype.onMessage = function (m) {
-    if (m.type === 'progress') {
+    if (m.type === 'stage') {
+      this.stage = m.stage;
+      this.emit();
+    } else if (m.type === 'progress') {
       this.progress = m.total ? m.loaded / m.total : 0;
       this.emit();
     } else if (m.type === 'ready') {

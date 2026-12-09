@@ -50,7 +50,15 @@ time server), which is not a package problem.
   sentence pair with sensible probabilities (negation gives contradiction,
   paraphrase gives entailment both ways, a dropped booster gives one-way
   entailment). No JS exceptions or console messages.
-- Not yet tested: the model inside RStudio's dialog viewer and Positron's pane.
+- RStudio 2026.11.0 dialog viewer (Electron 44, Chrome 152), driven over CDP
+  (`rstudio.exe --remote-debugging-port=9333`; the dialog is an iframe in
+  the main page): the model loaded and passed its self-check both from disk
+  and straight after *Download the model* in the panel. The dialog is served
+  directly from `127.0.0.1:<port>` (no proxy); `crossOriginIsolated` is
+  false, so one thread. A one-off stick on "Loading" is fixed (Ben
+  confirmed); the panel names the loading stage (worker, library,
+  tokenizer, model, check).
+- Not yet tested: the model in Positron's pane.
 
 ## Decisions already made
 
