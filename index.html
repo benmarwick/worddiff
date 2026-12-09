@@ -132,8 +132,14 @@
 <div class="section level3">
 <h3 id="meaning-checks">Meaning checks<a class="anchor" aria-label="anchor" href="#meaning-checks"></a>
 </h3>
-<p>A purple badge marks a changed sentence whose meaning may have moved: a negation added or dropped, an opposite word (<em>increase</em> and <em>decrease</em>), a reversed comparison sign, a hedge removed (<em>may</em>, <em>suggests</em>), an association turned into a cause, a wider quantifier (<em>some</em> to <em>all</em>), or a changed number. Click a badge to see why, and press <code>m</code> to step through them. This is meant for checking edits by a co-author or an AI assistant.</p>
-<p>In the viewer, an optional small model (nli-deberta-v3-xsmall) reads each changed pair of sentences both ways and catches rewordings the rules miss. It runs on your computer with Transformers.js, so your text is never sent anywhere. Download it once (about 120 MB) from the viewer’s <em>Meaning</em> panel, or with <code><a href="reference/meaning-model.html">meaning_model_download()</a></code>. Both stages are hints to check, not verdicts.</p>
+<p>A purple badge marks a changed sentence whose meaning may have moved: a negation added or dropped, an opposite word (<em>increase</em> and <em>decrease</em>), a reversed comparison sign, a hedge removed (<em>may</em>, <em>suggests</em>), an association turned into a cause, a wider quantifier (<em>some</em> to <em>all</em>), or a changed number. Click a badge—or click directly on the highlighted words in the diff—to see why, and press <code>m</code> to step through them. This is meant for checking edits by a co-author or an AI assistant.</p>
+<div class="float">
+<img src="reference/figures/meaning-popover.png" alt="Meaning popover showing rule and local NLI model explanations on a changed sentence"><div class="figcaption">Meaning popover showing rule and local NLI model explanations on a changed sentence</div>
+</div>
+<p>In the viewer, an optional small model (nli-deberta-v3-xsmall) reads each changed pair of sentences both ways and catches rewordings the rules miss. It runs on your computer with Transformers.js v4 (WASM by default, with optional WebGPU acceleration via <code>meaning_model_download(webgpu = TRUE)</code>), so your text is never sent anywhere. Download it once (about 125 MB) from the viewer’s <em>Meaning</em> panel, or with <code><a href="reference/meaning-model.html">meaning_model_download()</a></code>. Both stages are hints to check, not verdicts.</p>
+<div class="float">
+<img src="reference/figures/meaning-panel.png" alt="Meaning checks panel summarising all flagged sentences and local WebGPU model status"><div class="figcaption">Meaning checks panel summarising all flagged sentences and local WebGPU model status</div>
+</div>
 </div>
 <div class="section level3">
 <h3 id="keys">Keys<a class="anchor" aria-label="anchor" href="#keys"></a>
