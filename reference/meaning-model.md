@@ -14,7 +14,7 @@ meaning_model_dir()
 
 meaning_model_status()
 
-meaning_model_download(force = FALSE, quiet = FALSE)
+meaning_model_download(force = FALSE, quiet = FALSE, webgpu = FALSE)
 
 meaning_model_remove()
 ```
@@ -29,12 +29,24 @@ meaning_model_remove()
 
   Suppress progress messages.
 
+- webgpu:
+
+  Optional WebGPU weights to download alongside the default quantized
+  WASM weights: `FALSE` (default, WASM `q8` only, ~125 MB), `TRUE` or
+  `"fp16"` (adds `model_fp16.onnx`, ~143 MB, for GPUs with `shader-f16`
+  such as Apple Silicon or RTX 20+), `"q4"` (adds `model_q4.onnx`, ~230
+  MB, works on all WebGPU GPUs), or `"fp32"` (adds `model.onnx`, ~284
+  MB, works on all WebGPU GPUs). The worker always falls back
+  automatically to WASM (`q8`) if WebGPU is unavailable or fails its
+  self-check.
+
 ## Value
 
 `meaning_model_download()` returns the model folder, invisibly.
 `meaning_model_status()` returns a list with `ready` (`TRUE` when every
-required file is present), `dir`, `files` (a data frame of files,
-whether each is present and its size in bytes) and `size` (total bytes).
+required file is present), `webgpu` (`TRUE` when fp16 WebGPU weights are
+also present), `dir`, `files` (a data frame of files, whether each is
+present and its size in bytes) and `size` (total bytes).
 `meaning_model_dir()` returns the folder path. `meaning_model_remove()`
 returns `TRUE`, invisibly, if the folder is gone.
 
@@ -57,7 +69,8 @@ unsure, and it reads English only.
 To fetch the files from a mirror, set
 `options(worddiff.meaning_cdn = , worddiff.meaning_hub = )` to the base
 URLs that stand in for jsDelivr's Transformers.js folder and the model's
-Hugging Face folder.
+Hugging Face folder (and optionally `worddiff.meaning_ort_cdn` for ONNX
+Runtime Web; when unset, it follows `worddiff.meaning_cdn`).
 
 ## Licences
 

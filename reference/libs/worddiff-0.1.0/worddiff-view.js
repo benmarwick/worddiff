@@ -7,7 +7,7 @@
  */
 (function (root) {
   'use strict';
-  var Engine = root.WorddiffEngine, HL = root.WorddiffHighlight, Meaning = root.WorddiffMeaning, Risk = root.WorddiffRisk;
+  var Engine = root.WorddiffEngine, HL = root.WorddiffHighlight, Meaning = root.WorddiffMeaning, Risk = root.WorddiffRisk, Quarto = root.WorddiffQuarto;
 
   var PREF_KEY = 'worddiff:prefs:v1';
   function loadPrefs() { try { return JSON.parse(root.localStorage.getItem(PREF_KEY)) || {}; } catch (e) { return {}; } }
@@ -108,6 +108,9 @@
       state.wrap = o.wrap !== undefined && o.wrap !== null ? !!o.wrap : (wrapPref !== undefined ? wrapPref : prose());
       state.ignoreWs = !!o.ignoreWhitespace;
       state.hideCosmetic = prefs.hideCosmetic === true;
+      state.outlineOn = prefs.outline !== false;
+      state.imgView = prefs.imgView || 'side';
+      state.imgSplit = 50;
       state.theme = o.theme && o.theme !== 'auto' ? o.theme : (prefs.theme || 'auto');
       state.cb = prefs.cb !== undefined ? prefs.cb : !!o.colourBlind;
       state.cur = -1;
@@ -209,6 +212,24 @@
       return state.res.blocks.filter(function (b) { return b.move && b.move.role === 'to'; }).length;
     }
 
+    function isImageDiff() {
+      return !!(state.mode === 'two' && payload && payload.panes && payload.panes.length >= 2 &&
+        (payload.panes[0].image || payload.panes[1].image));
+    }
+
+    function fmtBytes(b) {
+      if (!b || isNaN(b)) return '';
+      if (b < 1024) return b + ' B';
+      if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
+      return (b / 1048576).toFixed(2) + ' MB';
+    }
+
+    function fmtDelta(d) {
+      if (d > 0) return '<span class="wd-plus">+' + fmtInt(d) + '</span>';
+      if (d < 0) return '<span class="wd-minus">\u2212' + fmtInt(-d) + '</span>';
+      return '\u00b10';
+    }
+
     function canUndoDisk() {
       return !!(hooks.shiny && state.mode === 'two' && payload && payload.panes && payload.panes[1] &&
         payload.panes[1].ref === 'WORKTREE' && state.res && !state.res.absent[0]);
@@ -226,7 +247,11 @@
       state.order = state.mode === 'three' ? [1, 0, 2] : [0, 1];
       // display order -> payload pane index
       state.paneOf = state.mode === 'three' ? [0, 1, 2] : [0, 1];
-      state.risk = Risk ? Risk.analyse(state.res, state.lang, payload.bib) : null;
+      state.risk = Risk ? Risk.analyse(state.res, state.lang, payload.bib, payload.assets) : null;
+      state.outline = Quarto && state.mode === 'two' ? Quarto.extractSections(state.res, state.lang, state.risk) : null;
+      state.proseWords = Quarto && state.mode === 'two'
+        ? [Quarto.proseWordCount(state.res.lines[0], state.lang), Quarto.proseWordCount(state.res.lines[1], state.lang)]
+        : null;
       analyseMeaning();
     }
 
@@ -234,6 +259,7 @@
       if (prose()) prefs.wrapProse = state.wrap; else prefs.wrapCode = state.wrap;
       if (state.mode === 'two') prefs.view = state.view;
       prefs.theme = state.theme; prefs.cb = state.cb; prefs.hideCosmetic = state.hideCosmetic;
+      prefs.outline = state.outlineOn; prefs.imgView = state.imgView;
       savePrefs(prefs);
     }
 
@@ -256,6 +282,17 @@
 
     function toolbarHtml() {
       var h = '<div class="wd-toolbar" role="toolbar" aria-label="Diff view options">';
+      if (isImageDiff()) {
+        var bothImg = !!(payload.panes[0].image && payload.panes[1].image);
+        h += '<div class="wd-seg" role="group" aria-label="Image layout">' +
+          btn('img-side', 'Side by side', state.imgView !== 'swipe' || !bothImg, 'Show both images side by side') +
+          (bothImg ? btn('img-swipe', 'Swipe', state.imgView === 'swipe', 'Drag slider to compare images') : '') + '</div>';
+        h += '<div class="wd-tools">' +
+          btn('swap', 'Swap', null, 'Swap the two sides (s)') +
+          btn('theme', state.theme === 'auto' ? 'Auto' : state.theme === 'dark' ? 'Dark' : 'Light', null, 'Theme: auto, light or dark (d)') +
+          '</div></div>';
+        return h;
+      }
       if (state.mode === 'two') {
         h += '<div class="wd-seg" role="group" aria-label="Layout">' +
           btn('view-split', 'Split', state.view === 'split', 'Side by side (u)') +
@@ -269,6 +306,7 @@
         (state.mode === 'two' ? btn('swap', 'Swap', null, 'Swap the two sides (s)') : '') +
         meaningBtn() +
         riskBtn() +
+        outlineBtn() +
         cosmeticBtn() +
         btn('wrap', 'Wrap', state.wrap, 'Wrap long lines (w)') +
         btn('ws', 'Ignore spaces', state.ignoreWs, 'Ignore whitespace changes (i)') +
@@ -300,7 +338,7 @@
         var aiTag = it.ai ? (it.ai === 'AI' ? 'AI commit' : 'AI (' + it.ai + ')') : '';
         var tip = [it.short, it.date, it.subject, it.author, aiTag].filter(Boolean).join(' \u00b7 ');
         var cls = 'wd-dot' + (it.ref === hist.base ? ' is-base' : '') + (it.ref === hist.compare ? ' is-compare' : '') + (it.ref === 'WORKTREE' ? ' is-wt' : '') + (it.ai ? ' is-ai' : '');
-        h += '<button type="button" class="' + cls + '" data-i="' + i + '" style="left:' + x.toFixed(3) + '%;width:' + (2 * r) + 'px;height:' + (2 * r) + 'px" title="' + esc(tip) + '" aria-label="' + esc(tip) + '"></button>';
+        h += '<button type="button" class="' + cls + '" data-i="' + i + '" style="left:' + x.toFixed(3) + '%;width:' + (2 * r) + 'px;height:' + (2 * r) + 'px" aria-label="' + esc(tip) + '"></button>';
       });
       var bi = indexOfRef(items, hist.base), ci = indexOfRef(items, hist.compare);
       if (bi >= 0) h += '<div class="wd-handle wd-h-base" data-side="base" style="left:' + pos(bi, n) + '%" title="Base (left pane): drag, or press [ and ]">B</div>';
@@ -321,6 +359,56 @@
       var i = indexOfRef(state.histItems, side === 'base' ? hist.base : hist.compare);
       if (i < 0) return;
       pick(side, Math.max(0, Math.min(state.histItems.length - 1, i + dir)));
+    }
+
+    function histTipHtml(it) {
+      var hist = payload.history || {};
+      var isWt = it.ref === 'WORKTREE';
+      var refLabel = isWt ? 'Working tree' : (it.short || it.ref || '');
+      var roles = '';
+      if (it.ref === hist.base) roles += '<span class="wd-htip-role is-base">Base</span>';
+      if (it.ref === hist.compare) roles += '<span class="wd-htip-role is-compare">Compare</span>';
+      var head = '<div class="wd-htip-head">' +
+        '<span class="wd-htip-ref' + (isWt ? ' is-wt' : '') + '">' + esc(refLabel) + '</span>' +
+        aiBadge(it.ai) + roles +
+        (it.date ? '<span class="wd-htip-date">' + esc(it.date) + '</span>' : '') +
+        '</div>';
+      var subj = isWt && it.subject === 'Working tree' ? '' : (it.subject || '');
+      var body = subj ? '<div class="wd-htip-subj">' + esc(subj) + '</div>' : '';
+      var foot = '<div class="wd-htip-foot">' +
+        (it.author ? '<span class="wd-htip-author">' + esc(it.author) + '</span>' : '') +
+        '<span class="wd-htip-hint">Click: Base \u00b7 Shift+click: Compare</span>' +
+        '</div>';
+      return head + body + foot;
+    }
+
+    function showHistTip(dot) {
+      var idx = +dot.getAttribute('data-i');
+      if (!state.histItems || isNaN(idx) || idx < 0 || idx >= state.histItems.length) return;
+      var tip = root.querySelector('.wd-htip');
+      if (!tip) return;
+      if (state.htipIdx !== idx || tip.hidden) {
+        tip.innerHTML = histTipHtml(state.histItems[idx]);
+        tip.hidden = false;
+        state.htipIdx = idx;
+      }
+      var dr = dot.getBoundingClientRect(), br = root.getBoundingClientRect();
+      var cx = (dr.left + dr.right) / 2 - br.left;
+      var w = tip.offsetWidth;
+      var pad = 8;
+      var maxLeft = Math.max(pad, root.clientWidth - w - pad);
+      var left = Math.max(pad, Math.min(cx - w / 2, maxLeft));
+      var top = dr.bottom - br.top + 8;
+      tip.style.left = Math.round(left) + 'px';
+      tip.style.top = Math.round(top) + 'px';
+      var arrowX = Math.max(10, Math.min(w - 10, cx - left));
+      tip.style.setProperty('--wd-htip-x', Math.round(arrowX) + 'px');
+    }
+
+    function hideHistTip() {
+      state.htipIdx = -1;
+      var tip = root.querySelector('.wd-htip');
+      if (tip) tip.hidden = true;
     }
 
     /* ---------------- headers ---------------- */
@@ -422,7 +510,8 @@
       if (R && R.byBlock && R.byBlock[bi]) {
         R.byBlock[bi].forEach(function (it) {
           var icon = it.severity === 'high' ? '!' : '\u26a0';
-          parts.push('<button type="button" class="wd-rchip is-' + it.severity + '" data-act="rpanel-open" data-ri="' + it.id +
+          var actName = (it.math && Quarto && Quarto.renderMathHtml) ? 'math-preview' : 'rpanel-open';
+          parts.push('<button type="button" class="wd-rchip is-' + it.severity + '" data-act="' + actName + '" data-ri="' + it.id +
             '" title="' + esc(it.detail) + '"><span class="wd-ricon" aria-hidden="true">' + icon + '</span>' + esc(it.title) + '</button>');
         });
       }
@@ -530,20 +619,40 @@
     /* ---------------- status ---------------- */
 
     function statusHtml() {
+      if (isImageDiff()) {
+        var p0 = payload.panes[0], p1 = payload.panes[1];
+        var s0 = p0.image ? (fmtBytes(p0.bytes) || 'present') : 'absent';
+        var s1 = p1.image ? (fmtBytes(p1.bytes) || 'present') : 'absent';
+        return '<b>Image diff</b> \u00b7 ' + esc(p0.label || 'Base') + ': ' + s0 + ' \u2192 ' + esc(p1.label || 'Compare') + ': ' + s1;
+      }
       var res = state.res, s, h;
-      if (!res.blocks.length) return '<span class="wd-same">No differences between these versions</span>';
+      if (!res.blocks.length) {
+        var same = '<span class="wd-same">No differences between these versions</span>';
+        if (state.proseWords && state.proseWords[1] !== null) {
+          same += ' \u00b7 Prose: ' + fmtInt(state.proseWords[1]) + ' words';
+        }
+        return same;
+      }
       if (state.mode === 'two') {
         s = res.stats[0];
         var nk = keptCount(), nc = cosmeticCount(), nm = moveCount(), visN = visibleBlocks().length;
         var chLabel = state.hideCosmetic && nc
           ? '<b>' + visN + '</b> change' + (visN === 1 ? '' : 's') + ' (' + nc + ' cosmetic hidden)'
           : '<b>' + res.blocks.length + '</b> change' + (res.blocks.length === 1 ? '' : 's');
+        var wSummary;
+        if (state.proseWords && state.proseWords[0] !== null && state.proseWords[1] !== null) {
+          var pd = state.proseWords[1] - state.proseWords[0];
+          wSummary = 'Prose: ' + fmtInt(state.proseWords[0]) + ' \u2192 ' + fmtInt(state.proseWords[1]) + ' (' + fmtDelta(pd) + ')';
+        } else {
+          var wd = res.words[1] - res.words[0];
+          wSummary = fmtInt(res.words[0]) + ' \u2192 ' + fmtInt(res.words[1]) + ' words (' + fmtDelta(wd) + ')';
+        }
         h = chLabel +
           (nm ? ' \u00b7 <span class="wd-move-stat">' + nm + ' moved</span>' : '') +
           (nk ? ' \u00b7 <span class="wd-kept-stat">' + nk + ' of ' + res.blocks.length + ' kept</span>' : '') +
           ' \u00b7 <span class="wd-plus">' + fmtInt(s.added) + ' words added</span>' +
           ' \u00b7 <span class="wd-minus">' + fmtInt(s.removed) + ' removed</span>' +
-          ' \u00b7 ' + fmtInt(res.words[0]) + ' \u2192 ' + fmtInt(res.words[1]) + ' words';
+          ' \u00b7 ' + wSummary;
       } else {
         var conf = res.blocks.filter(function (b) { return b.conflict; }).length;
         h = 'Mine: <b>' + res.stats[0].blocks + '</b> changes (' + '<span class="wd-plus">+' + fmtInt(res.stats[0].added) + '</span> ' +
@@ -586,7 +695,11 @@
       var m = payload.meaning;
       return !!(Meaning && m && m.status === 'ready' && m.base && prefs.meaningModel !== false);
     }
-    function controller() { return modelWanted() ? Meaning.model(payload.meaning.base) : null; }
+    function controller() {
+      if (!modelWanted()) return null;
+      var m = payload.meaning;
+      return Meaning.model(m.base, { model: m.model, dtypes: m.dtypes });
+    }
 
     function subscribeModel() {
       var ctl = controller();
@@ -716,6 +829,78 @@
         'Risk flags: citations, cross-references and code-chunk edits (r and R step through them)');
     }
 
+    function outlineBtn() {
+      if (!state.outline || !state.outline.hasOutline) return '';
+      return btn('outline', 'Outline', state.outlineOn, 'Show or hide section outline strip (o)');
+    }
+
+    function outlineHtml() {
+      if (!state.outline || !state.outline.hasOutline || !state.outlineOn || isImageDiff()) return '';
+      var pills = state.outline.sections.map(function (sec, idx) {
+        var n = state.hideCosmetic ? sec.changes : sec.totalChanges;
+        var cls = 'wd-sec' + (n > 0 ? ' has-chg' : '') + (sec.highRisks > 0 ? ' has-high' : '') + (sec.level >= 3 ? ' is-sub' : '');
+        var tip = sec.title + ' (line ' + sec.line + ')' + (n ? ': ' + n + (n === 1 ? ' change' : ' changes') : ': unchanged') +
+          (sec.highRisks ? ', ' + sec.highRisks + ' high risk' : '');
+        return '<button type="button" class="' + cls + '" data-act="goto-sec" data-si="' + idx + '" title="' + esc(tip) + '">' +
+          '<span class="wd-sec-t">' + esc(sec.title) + '</span>' +
+          (n > 0 ? '<span class="wd-sec-n' + (sec.highRisks > 0 ? ' is-high' : '') + '">' + n + '</span>' : '') +
+          '</button>';
+      }).join('');
+      return '<div class="wd-outline" role="navigation" aria-label="Document sections"><span class="wd-hist-label">Sections</span><div class="wd-sec-list">' + pills + '</div></div>';
+    }
+
+    function imageDiffHtml() {
+      var p0 = payload.panes[0], p1 = payload.panes[1];
+      var both = !!(p0.image && p1.image);
+      if (both && state.imgView === 'swipe') {
+        var pct = state.imgSplit;
+        return '<div class="wd-img-wrap wd-img-swipe-wrap">' +
+          '<div class="wd-img-stage">' +
+            '<img class="wd-img-base" src="' + esc(p0.image) + '" alt="' + esc(p0.label || 'Before') + '">' +
+            '<div class="wd-img-over" style="clip-path:inset(0 0 0 ' + pct + '%)">' +
+              '<img class="wd-img-cmp" src="' + esc(p1.image) + '" alt="' + esc(p1.label || 'After') + '">' +
+            '</div>' +
+            '<div class="wd-img-div" style="left:' + pct + '%"></div>' +
+            '<span class="wd-img-tag wd-img-tag-l">' + esc(p0.label || 'Base') + '</span>' +
+            '<span class="wd-img-tag wd-img-tag-r">' + esc(p1.label || 'Compare') + '</span>' +
+          '</div>' +
+          '<label class="wd-img-slider-row"><span>' + esc(p0.label || 'Base') + '</span>' +
+            '<input type="range" class="wd-img-range" min="0" max="100" value="' + pct + '" aria-label="Swipe between old and new image">' +
+          '<span>' + esc(p1.label || 'Compare') + '</span></label>' +
+        '</div>';
+      }
+      function card(p, role) {
+        return '<div class="wd-img-card"><div class="wd-img-head"><span class="wd-hlabel">' + esc(p.label || role) + '</span>' +
+          (p.sublabel ? '<span class="wd-hsub">' + esc(p.sublabel) + '</span>' : '') +
+          (p.bytes ? '<span class="wd-img-meta">' + fmtBytes(p.bytes) + '</span>' : '') + '</div>' +
+          '<div class="wd-img-box">' + (p.image ? '<img src="' + esc(p.image) + '" alt="' + esc(p.label || role) + '">' : '<span class="wd-absent">Image not present</span>') + '</div></div>';
+      }
+      return '<div class="wd-img-wrap wd-img-side">' + card(p0, 'Before') + card(p1, 'After') + '</div>';
+    }
+
+    function showMathModal(ri) {
+      var panel = root.querySelector('.wd-rpanel'); if (!panel) return;
+      var card = panel.querySelector('.wd-rcard'), R = state.risk;
+      var it = R && R.items[ri];
+      if (!it || !it.math || !Quarto || !Quarto.renderMathHtml) { showRiskPanel(); return; }
+      var oldHtml = it.math.old ? Quarto.renderMathHtml(it.math.old) : '<span class="wd-mmuted">(none)</span>';
+      var newHtml = it.math.new ? Quarto.renderMathHtml(it.math.new) : '<span class="wd-mmuted">(removed)</span>';
+      card.innerHTML = '<div class="wd-help-title" role="heading" aria-level="3">' + esc(it.title) + '</div>' +
+        '<p class="wd-mnote">Line ' + it.line + ' \u00b7 Rendered preview of the changed equation.</p>' +
+        '<div class="wd-math-cmp">' +
+          '<div class="wd-math-box is-old"><div class="wd-math-lbl">Before</div><div class="wd-math-eq">' + oldHtml + '</div>' +
+            (it.math.old ? '<code class="wd-math-raw">' + esc(it.math.old) + '</code>' : '') + '</div>' +
+          '<div class="wd-math-box is-new"><div class="wd-math-lbl">After</div><div class="wd-math-eq">' + newHtml + '</div>' +
+            (it.math.new ? '<code class="wd-math-raw">' + esc(it.math.new) + '</code>' : '') + '</div>' +
+        '</div>' +
+        '<div class="wd-math-foot">' +
+          '<button type="button" class="wd-btn" data-act="risks">All risk flags</button>' +
+          '<button type="button" class="wd-btn" data-act="rpanel-close">Close</button>' +
+        '</div>';
+      state.riskPanelOpen = true;
+      panel.hidden = false;
+    }
+
     function cosmeticBtn() {
       var n = cosmeticCount();
       if (!n) return '';
@@ -734,7 +919,12 @@
       var panel = root.querySelector('.wd-rpanel'); if (!panel) return;
       var card = panel.querySelector('.wd-rcard'), R = state.risk;
       if (!R || !R.items.length) { panel.hidden = true; return; }
-      var kindLabel = { citation: 'Citation', xref: 'Cross-reference', chunk: 'Code chunk' };
+      var kindLabel = {
+        citation: 'Citation', xref: 'Cross-reference', chunk: 'Code chunk',
+        inline: 'Inline code', yaml: 'YAML header', math: 'Equation',
+        table: 'Table', figure: 'Figure', footnote: 'Footnote',
+        callout: 'Callout', shortcode: 'Shortcode'
+      };
       var list = '<ol class="wd-mlist">' + R.items.map(function (it) {
         var icon = it.severity === 'high' ? '!' : '\u26a0';
         return '<li><button type="button" data-act="rgo" data-ri="' + it.id + '">' +
@@ -797,6 +987,21 @@
     function selectSentence(id) {
       root.querySelectorAll('.mz.on').forEach(function (e) { e.classList.remove('on'); });
       if (id !== null && id !== undefined) root.querySelectorAll('.z' + id).forEach(function (e) { e.classList.add('on'); });
+    }
+
+    function meaningItemFromEl(el) {
+      var M = state.mean;
+      if (!M || !el || !el.className) return null;
+      var re = /\bz(\d+)\b/g, m, best = null, bestSev = -1;
+      while ((m = re.exec(el.className))) {
+        var id = +m[1], it = M.items[id];
+        if (!it || !Meaning.TO_CHECK[it.verdict]) continue;
+        var key = it.anchor.ci + ':' + it.anchor.line;
+        if (!M.slots[key]) continue;
+        var sev = Meaning.SEV[it.verdict] || 0;
+        if (!best || sev > bestSev) { best = it; bestSev = sev; }
+      }
+      return best;
     }
 
     function openPop(key, focus) {
@@ -895,8 +1100,9 @@
           return '<p class="wd-merr">The model could not start: ' + esc(ctl.message) + '. The rules still run.</p>';
         default:
           var w = ctl.waiting(), read = state.mean ? state.mean.items.filter(function (it) { return it.model; }).length : 0;
+          var dev = ctl.device === 'webgpu' ? ' (WebGPU)' : '';
           return '<p>Model on: ' + (w ? 'reading ' + w + ' more sentence pair' + (w === 1 ? '' : 's') + '\u2026'
-            : 'read ' + read + ' sentence pair' + (read === 1 ? '' : 's') + ' here.') + '</p>' +
+            : 'read ' + read + ' sentence pair' + (read === 1 ? '' : 's') + ' here' + dev + '.') + '</p>' +
             '<button type="button" class="wd-btn" data-act="mdl-off">Turn the model off</button>';
       }
     }
@@ -1009,11 +1215,15 @@
         (state.mode === 'three' ? ', three-way' : ''));
       if (payload.options && payload.options.fontFamily) root.style.setProperty('--wd-mono', payload.options.fontFamily + ', ' + 'ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace');
       var gridCls = state.view === 'split' ? 'wd-grid-' + state.order.length : state.view === 'unified' ? 'wd-grid-u' : 'wd-grid-t';
+      var bodyHtml = isImageDiff()
+        ? '<div class="wd-body"><div class="wd-scroll" tabindex="-1">' + imageDiffHtml() + '</div></div>'
+        : '<div class="wd-body"><div class="wd-scroll" tabindex="-1">' + headHtml() +
+          '<div class="wd-rows ' + gridCls + (noFade ? '' : ' wd-fade') + '">' + rows + '</div></div>' +
+          '<div class="wd-ruler" aria-hidden="true">' + rulerHtml() + '</div></div>';
       root.innerHTML = (payload.options && payload.options.toolbar === false ? '' : toolbarHtml()) +
         historyHtml() +
-        '<div class="wd-body"><div class="wd-scroll" tabindex="-1">' + headHtml() +
-        '<div class="wd-rows ' + gridCls + (noFade ? '' : ' wd-fade') + '">' + rows + '</div></div>' +
-        '<div class="wd-ruler" aria-hidden="true">' + rulerHtml() + '</div></div>' +
+        outlineHtml() +
+        bodyHtml +
         '<div class="wd-status">' + statusHtml() + '</div>' +
         '<div class="wd-help" hidden role="dialog" aria-label="Keyboard shortcuts"><div class="wd-help-card">' +
         '<div class="wd-help-title" role="heading" aria-level="3">Keyboard</div><dl>' +
@@ -1025,6 +1235,7 @@
         (state.mode === 'two' ? '<dt>u</dt><dd>Split, unified, track changes</dd><dt>s</dt><dd>Swap sides</dd>' : '') +
         '<dt>w</dt><dd>Wrap long lines</dd><dt>i</dt><dd>Ignore whitespace</dd>' +
         (cosmeticCount() ? '<dt>f</dt><dd>Hide or show cosmetic changes</dd>' : '') +
+        (state.outline && state.outline.hasOutline ? '<dt>o</dt><dd>Show or hide section outline</dd>' : '') +
         '<dt>c</dt><dd>Colour-blind palette</dd><dt>d</dt><dd>Theme</dd>' +
         (payload.history ? '<dt>[ and ]</dt><dd>Move Base back / forward one commit</dd><dt>{ and }</dt><dd>Move Compare back / forward</dd>' : '') +
         '<dt>Double-click</dt><dd>Open the line in the editor (working tree)</dd><dt>Esc</dt><dd>Close this help, or the viewer</dd></dl>' +
@@ -1033,10 +1244,12 @@
         '<div class="wd-help wd-rpanel" hidden role="dialog" aria-label="Risk flags"><div class="wd-help-card wd-mcard wd-rcard"></div></div>' +
         '<div class="wd-float" hidden><button type="button" class="wd-btn" data-act="copy">Copy</button>' +
         (hooks.shiny ? '<button type="button" class="wd-btn" data-act="restore">Restore</button>' : '') + '</div>' +
+        '<div class="wd-htip" role="tooltip" hidden></div>' +
         '<div class="wd-toast" role="status" aria-live="polite"></div>';
       state.scroll = root.querySelector('.wd-scroll');
       state.rowEls = root.querySelectorAll('.wd-bstart');
       state.mpop = null;
+      state.htipIdx = -1;
       sizeColumns();
       updatePos();
       if (state.helpOpen) root.querySelector('.wd-help').hidden = false;
@@ -1169,6 +1382,9 @@
         case 'wrap': state.wrap = !state.wrap; break;
         case 'ws': state.ignoreWs = !state.ignoreWs; compute(); state.cur = -1; break;
         case 'cosmetic': state.hideCosmetic = !state.hideCosmetic; if (isHiddenBlock(state.cur)) state.cur = -1; break;
+        case 'outline': state.outlineOn = !state.outlineOn; break;
+        case 'img-side': state.imgView = 'side'; break;
+        case 'img-swipe': state.imgView = 'swipe'; break;
         case 'cb': state.cb = !state.cb; break;
         case 'theme': state.theme = state.theme === 'auto' ? 'light' : state.theme === 'light' ? 'dark' : 'auto'; break;
         case 'next': stepVisible(1); return;
@@ -1246,6 +1462,7 @@
         if (state.mpop && state.mpop.key === key) closePop(); else openPop(key);
         return;
       }
+      var prevPop = state.mpop;
       if (state.mpop && !e.target.closest('.wd-mpop')) closePop();
       var t = e.target.closest('[data-act]');
       if (t && root.contains(t)) {
@@ -1265,6 +1482,22 @@
           state.riskPanelOpen = true; showRiskPanel();
           return;
         }
+        if (a === 'math-preview') {
+          showMathModal(+t.getAttribute('data-ri'));
+          return;
+        }
+        if (a === 'goto-sec') {
+          var si = +t.getAttribute('data-si');
+          var sec = state.outline && state.outline.sections[si];
+          if (sec) {
+            if (sec.firstBlock >= 0 && !isHiddenBlock(sec.firstBlock)) goto(sec.firstBlock);
+            else {
+              var allRows = root.querySelectorAll('.wd-row');
+              if (allRows[sec.row]) scrollToEl(allRows[sec.row]);
+            }
+          }
+          return;
+        }
         if (a === 'goto-block') { goto(+t.getAttribute('data-bi')); return; }
         if (a === 'keep-block') { keepBlock(+t.getAttribute('data-bi')); return; }
         if (a === 'undo-block') { undoBlock(+t.getAttribute('data-bi')); return; }
@@ -1276,7 +1509,31 @@
         goto(+m.getAttribute('data-bi')); return;
       }
       var d = e.target.closest('.wd-dot');
-      if (d) { pick(e.shiftKey || e.altKey ? 'compare' : 'base', +d.getAttribute('data-i')); }
+      if (d) { hideHistTip(); pick(e.shiftKey || e.altKey ? 'compare' : 'base', +d.getAttribute('data-i')); return; }
+      if (state.meanOn && state.mean) {
+        var hit = e.target.closest('.mt, .mz');
+        if (hit && root.contains(hit)) {
+          var win = root.ownerDocument.defaultView;
+          var sel = win && win.getSelection && win.getSelection();
+          if (sel && String(sel).trim()) return;
+          var it = meaningItemFromEl(hit);
+          if (it) {
+            var mkey = it.anchor.ci + ':' + it.anchor.line;
+            if (!(prevPop && prevPop.key === mkey && prevPop.focus === it.id)) openPop(mkey, it.id);
+          }
+        }
+      }
+    });
+
+    root.addEventListener('input', function (e) {
+      if (e.target && e.target.classList && e.target.classList.contains('wd-img-range')) {
+        var v = Math.max(0, Math.min(100, +e.target.value || 0));
+        state.imgSplit = v;
+        var over = root.querySelector('.wd-img-over');
+        var div = root.querySelector('.wd-img-div');
+        if (over) over.style.clipPath = 'inset(0 0 0 ' + v + '%)';
+        if (div) div.style.left = v + '%';
+      }
     });
 
     root.addEventListener('dblclick', function (e) {
@@ -1288,6 +1545,9 @@
     });
 
     root.addEventListener('mouseover', function (e) {
+      var dot = e.target && e.target.closest ? e.target.closest('.wd-dot') : null;
+      if (dot && root.contains(dot)) showHistTip(dot);
+      else if (state.htipIdx >= 0) hideHistTip();
       var inRow = e.target.closest('.wd-row.wd-inblk');
       var hb = inRow ? inRow.getAttribute('data-b') : null;
       if (hb !== state.hoverBlk) {
@@ -1313,8 +1573,27 @@
       fl.hidden = false;
     });
 
+    root.addEventListener('mouseout', function (e) {
+      var dot = e.target && e.target.closest ? e.target.closest('.wd-dot') : null;
+      if (dot && (!e.relatedTarget || !dot.contains(e.relatedTarget))) hideHistTip();
+    });
+
+    root.addEventListener('focusin', function (e) {
+      var dot = e.target && e.target.closest ? e.target.closest('.wd-dot') : null;
+      if (dot && root.contains(dot)) showHistTip(dot);
+    });
+
+    root.addEventListener('focusout', function (e) {
+      if (e.target && e.target.closest && e.target.closest('.wd-dot')) hideHistTip();
+    });
+
+    root.addEventListener('scroll', hideHistTip, true);
+    var viewWin = root.ownerDocument.defaultView;
+    if (viewWin) viewWin.addEventListener('scroll', hideHistTip, true);
+
     // dragging history handles
     root.addEventListener('pointerdown', function (e) {
+      hideHistTip();
       var hd = e.target.closest('.wd-handle'); if (!hd) return;
       e.preventDefault();
       var track = root.querySelector('.wd-track'), side = hd.getAttribute('data-side');
@@ -1338,7 +1617,7 @@
       var tg = e.target, tag = tg && tg.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (tg && tg.isContentEditable)) return;
       if (keyOwner(tg) !== root) return;                    // another widget, or none chosen yet
-      var k = e.key, map = { n: 'next', j: 'next', p: 'prev', k: 'prev', u: 'cycle-view', w: 'wrap', i: 'ws', f: 'cosmetic', c: 'cb', d: 'theme', s: 'swap', '?': 'help', m: 'mnext', M: 'mprev', r: 'rnext', R: 'rprev', a: 'keep', x: 'undo', z: 'undo-revert' };
+      var k = e.key, map = { n: 'next', j: 'next', p: 'prev', k: 'prev', u: 'cycle-view', w: 'wrap', i: 'ws', f: 'cosmetic', o: 'outline', c: 'cb', d: 'theme', s: 'swap', '?': 'help', m: 'mnext', M: 'mprev', r: 'rnext', R: 'rprev', a: 'keep', x: 'undo', z: 'undo-revert' };
       if (k === 'Escape') {
         var help = root.querySelector('.wd-help');
         if (help && !help.hidden) { act('help-close'); e.preventDefault(); return; }
@@ -1347,6 +1626,8 @@
         var rpanel = root.querySelector('.wd-rpanel');
         if (rpanel && !rpanel.hidden) { act('rpanel-close'); e.preventDefault(); return; }
         if (state.mpop) { var back = state.mpop.key; closePop(); var bb = root.querySelector('.wd-mslot[data-mk="' + back + '"] .wd-mb'); if (bb) bb.focus(); e.preventDefault(); return; }
+        var htip = root.querySelector('.wd-htip');
+        if (htip && !htip.hidden) { hideHistTip(); e.preventDefault(); return; }
         emit('close', Date.now()); return;
       }
       if (k === '[') { stepHistory('base', -1); e.preventDefault(); return; }
@@ -1391,6 +1672,7 @@
         if (state.unsub) { state.unsub(); state.unsub = null; }
         clearTimeout(state.redrawTimer);
         root.ownerDocument.removeEventListener('keydown', onKey);
+        if (viewWin) viewWin.removeEventListener('scroll', hideHistTip, true);
         INSTANCES = INSTANCES.filter(function (r) { return r !== root; });
         if (ACTIVE === root) ACTIVE = null;
         if (mq && mq.removeEventListener) mq.removeEventListener('change', onScheme);

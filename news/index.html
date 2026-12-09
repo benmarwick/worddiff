@@ -57,6 +57,27 @@
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.1.0" id="worddiff-010">worddiff 0.1.0<a class="anchor" aria-label="anchor" href="#worddiff-010"></a></h2>
 <ul><li>
+<strong>Quarto &amp; academic document diff suite</strong>:
+<ul><li>
+<strong>Prose-only word count &amp; net delta</strong> in the status bar (e.g., <code>Prose: 45 → 50 (+5)</code>), excluding YAML front matter, fenced code chunks, comments, and markup.</li>
+<li>
+<strong>Section outline &amp; per-section change map</strong> (<code>Outline</code> button or <code>o</code> key): clickable heading pills with per-section change counts and high-risk badges to jump directly to modified sections.</li>
+<li>
+<strong>Inline executable code guard</strong>: flags edits or removals of inline <code>`r ...`</code> / <code>`{r}`</code> / <code>`{python}`</code> expressions and elevates replacements with hardcoded numbers to high risk.</li>
+<li>
+<strong>YAML front-matter &amp; execution-policy diff</strong>: highlights changes to <code>execute.eval</code>, <code>freeze</code>, <code>cache</code>, <code>bibliography</code>, <code>csl</code>, and <code>filters</code> as high risk, and title/author/format/date edits as checks.</li>
+<li>
+<strong>Math / LaTeX equation diffing &amp; rendered preview</strong>: detects edited inline and display equations, elevates sign or relation flips to high risk, and opens a zero-dependency rendered Before vs. After preview modal when clicking a math risk chip.</li>
+<li>
+<strong>Markdown pipe-table &amp; figure diffing + visual image diff</strong>: flags table structure changes and numeric cell edits, checks figure paths/captions and missing local image files, and compares changed image files (<code>.png</code>, <code>.jpg</code>, <code>.jpeg</code>, <code>.gif</code>, <code>.webp</code>, <code>.svg</code>) visually with Side-by-side and interactive Swipe slider views.</li>
+<li>
+<strong>Footnotes, callouts &amp; Quarto shortcodes</strong>: flags undefined footnote references or deleted referenced definitions, callout type changes, and <code>{{&lt; include &gt;}}</code> / <code>{{&lt; embed &gt;}}</code> shortcode edits.</li>
+</ul></li>
+<li>
+<strong>Meaning model upgraded to Transformers.js v4.3.2 with optional WebGPU</strong>: uses the ONNX Runtime Web <code>.asyncify</code> runtime with automatic WebGPU acceleration (<code>meaning_model_download(webgpu = TRUE)</code> for <code>fp16</code> on <code>shader-f16</code> GPUs, or <code>"q4"</code> / <code>"fp32"</code> for all WebGPU GPUs) and automatic fallback to WASM (<code>q8</code>). All model requests are locked to the local server.</li>
+<li>
+<strong>Viewer usability improvements</strong>: added <strong>Full screen</strong> and <strong>Pop out</strong> (resizable browser window with multi-session keep-alive) buttons in <code><a href="../reference/word_diff.html">word_diff()</a></code>, wider wrapping commit dropdowns clamped to the viewport, instant custom hover tooltips on commit history circles (ref, date, message, author, AI badge), and clickable meaning-highlighted words/sentences that open the meaning popover directly.</li>
+<li>
 <strong>Review progress &amp; exportable record</strong> in <code><a href="../reference/word_diff.html">word_diff()</a></code>: tracks per-file review progress across the session (green <code>✓</code> checkmarks and <code>1 of 2 reviewed</code> summary in the <em>Changed</em> bar) and adds a <em>Review</em> dialog to inspect summary counts, attach an optional reviewer note, and export a structured Markdown (<code>.md</code>) or JSON (<code>.json</code>) audit record listing files reviewed, changes kept and undone, risk flags, and disk actions taken.</li>
 <li>
 <strong>Moved-text detection</strong> and <strong>Hide cosmetic</strong> filter in two-way diffs: paragraphs or blocks relocated elsewhere in the file (exact or lightly edited) are tinted teal with clickable <em>Moved to / Moved from line N</em> jump pills instead of plain deletions and insertions; purely cosmetic blocks (blank lines, whitespace, re-wrapped prose, curly quotes and dashes) can be muted and skipped during <code>n</code>/<code>p</code> navigation with <em>Hide cosmetic</em> (<code>f</code>).</li>

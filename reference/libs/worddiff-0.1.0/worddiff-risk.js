@@ -1,6 +1,8 @@
 /*
  * worddiff risk flags: citation verification against .bib keys, cross-reference
- * checks, and executable code-chunk edits.
+ * checks, executable code-chunk and inline-code edits, YAML header changes,
+ * math/equation edits, Markdown tables, figures, footnotes, callouts and
+ * Quarto shortcodes.
  * Copyright (c) 2026 Ben Marwick. MIT licence.
  *
  * Plain ES5 UMD module; works in browsers and in Node (for tests).
@@ -16,6 +18,15 @@
   var XREF_PREFIX = /^(?:fig|tbl|sec|eq|lst|thm|lem|cor|prp|cnj|def|exm|exr|alg)-/i;
   var EXEC_OPT_YAML = /^#\|\s*(eval|error|cache|freeze|include)\s*:/i;
   var EXEC_OPT_HDR = /\b(eval|error|cache|include)\s*=/i;
+  var YAML_CRIT_KEYS = {
+    execute: 1, eval: 1, freeze: 1, cache: 1, error: 1,
+    bibliography: 1, csl: 1, engine: 1, filters: 1
+  };
+  var MATH_ENV_RE = /\\begin\{(equation|align|gather|eqnarray)(\*?)\}/;
+  var PIPE_ROW_RE = /^\s*\|.*\|\s*$/;
+  var PIPE_SEP_RE = /^\s*\|[\s:|-]+\|\s*$/;
+  var CALLOUT_RE = /^\s*:{3,}\s*\{\s*\.callout-([a-z]+)/i;
+  var SHORTCODE_HIGH = { include: 1, embed: 1 };
 
   function toArray(x) {
     if (!x) return [];
@@ -29,6 +40,12 @@
   function stripLatexComment(line) {
     var i = line.search(/(^|[^\\])%/);
     return i >= 0 ? line.slice(0, i + (line.charAt(i) === '%' ? 0 : 1)) : line;
+  }
+
+  function isEscaped(str, idx) {
+    var bs = 0;
+    for (var i = idx - 1; i >= 0 && str.charAt(i) === '\\'; i--) bs++;
+    return (bs % 2) === 1;
   }
 
   function parseChunkHeader(info) {
@@ -49,20 +66,120 @@
     return ch.label ? ch.lang + ': ' + ch.label : ch.lang;
   }
 
+  function isYamlCriticalKey(keyPath) {
+    var parts = keyPath.toLowerCase().split('.');
+    for (var i = 0; i < parts.length; i++) {
+      if (YAML_CRIT_KEYS[parts[i]]) return true;
+    }
+    return false;
+  }
+
+  function extractFootnotes(cleanLine) {
+    var defs = [], refs = [], m;
+    m = /^\[\^([^\]]+)\]:/.exec(cleanLine);
+    if (m) defs.push(m[1]);
+    var refRe = /\[\^([^\]]+)\](?!:)/g;
+    while ((m = refRe.exec(cleanLine)) !== null) {
+      refs.push(m[1]);
+    }
+    return { defs: defs, refs: refs };
+  }
+
+  /* Track multiline display math blocks during scanDoc. Returns updated state. */
+  function stepMultilineMath(state, rawLine, i, mathBlocks, lang) {
+    var line = lang === 'latex' ? stripLatexComment(rawLine) : rawLine;
+    var m, idx, closeIdx, before, after;
+
+    if (state.cur) {
+      var cur = state.cur;
+      mathBlocks[i] = cur;
+      closeIdx = -1;
+      if (cur.type === '$$') {
+        idx = line.indexOf('$$');
+        while (idx >= 0 && isEscaped(line, idx)) idx = line.indexOf('$$', idx + 2);
+        if (idx >= 0) closeIdx = idx;
+      } else if (cur.type === '\\[') {
+        idx = line.indexOf('\\]');
+        if (idx >= 0) closeIdx = idx;
+      } else {
+        idx = line.indexOf('\\end{' + cur.env + '}');
+        if (idx >= 0) closeIdx = idx;
+      }
+      if (closeIdx >= 0) {
+        before = line.slice(0, closeIdx);
+        if (before.trim()) cur.lines.push(before);
+        cur.tex = cur.lines.join('\n').trim();
+        cur.end = i;
+        state.cur = null;
+      } else {
+        cur.lines.push(line);
+      }
+      return;
+    }
+
+    // Check opening of multiline $$ block
+    m = /^\s*\$\$/.exec(line);
+    if (m) {
+      after = line.slice(m[0].length);
+      idx = after.indexOf('$$');
+      while (idx >= 0 && isEscaped(after, idx)) idx = after.indexOf('$$', idx + 2);
+      if (idx < 0) {
+        state.cur = { type: '$$', start: i, end: i, lines: after.trim() ? [after] : [], tex: '' };
+        mathBlocks[i] = state.cur;
+        return;
+      }
+    }
+
+    // Check opening of multiline \[ ... \]
+    idx = line.indexOf('\\[');
+    if (idx >= 0 && !isEscaped(line, idx)) {
+      after = line.slice(idx + 2);
+      if (after.indexOf('\\]') < 0) {
+        state.cur = { type: '\\[', start: i, end: i, lines: after.trim() ? [after] : [], tex: '' };
+        mathBlocks[i] = state.cur;
+        return;
+      }
+    }
+
+    // Check opening of multiline \begin{equation|align|gather|eqnarray}
+    m = MATH_ENV_RE.exec(line);
+    if (m) {
+      var env = m[1] + m[2];
+      after = line.slice(m.index + m[0].length);
+      if (after.indexOf('\\end{' + env + '}') < 0) {
+        state.cur = { type: 'env', env: env, start: i, end: i, lines: after.trim() ? [after] : [], tex: '' };
+        mathBlocks[i] = state.cur;
+        return;
+      }
+    }
+  }
+
   /* Scan all lines of a document to classify prose vs chunks and collect
-     all defined labels and cross-references. */
+     all defined labels, cross-references, YAML keys, multiline math and footnotes. */
   function scanDoc(lines, lang) {
     var kinds = new Array(lines.length);
     var chunks = new Array(lines.length);
+    var yamlKeys = new Array(lines.length);
+    var mathBlocks = new Array(lines.length);
     var labels = Object.create(null);
     var lineLabels = [];
     var allXrefs = Object.create(null);
+    var footnoteDefs = Object.create(null);
+    var allFootnoteRefs = Object.create(null);
+    var lineFootnoteDefs = [];
+    var lineFootnoteRefs = [];
+    var mathState = { cur: null };
     var i, line, m;
 
-    for (i = 0; i < lines.length; i++) lineLabels.push([]);
+    for (i = 0; i < lines.length; i++) {
+      lineLabels.push([]);
+      lineFootnoteDefs.push([]);
+      lineFootnoteRefs.push([]);
+      yamlKeys[i] = '';
+    }
 
     if (lang === 'quarto' || lang === 'markdown') {
-      var inYaml = false, fence = null, curChunk = null;
+      var inYaml = false, yamlStack = [], fence = null, curChunk = null;
       for (i = 0; i < lines.length; i++) {
         line = lines[i];
         if (i === 0 && /^---\s*$/.test(line)) {
@@ -70,7 +187,33 @@
         }
         if (inYaml) {
           kinds[i] = 'yaml';
-          if (/^(---|\.\.\.)\s*$/.test(line)) inYaml = false;
+          if (/^(---|\.\.\.)\s*$/.test(line)) {
+            inYaml = false;
+            yamlStack = [];
+          } else if (!/^\s*(?:#.*)?$/.test(line)) {
+            var km = /^(\s*)([A-Za-z0-9_.-]+)\s*:/.exec(line);
+            if (km) {
+              var indent = km[1].length;
+              var key = km[2];
+              while (yamlStack.length && yamlStack[yamlStack.length - 1].indent >= indent) {
+                yamlStack.pop();
+              }
+              yamlStack.push({ indent: indent, key: key });
+              yamlKeys[i] = yamlStack.map(function (e) { return e.key; }).join('.');
+            } else {
+              var lm = /^(\s*)(-)?/.exec(line);
+              var lIndent = lm ? lm[1].length : 0;
+              var isList = !!(lm && lm[2]);
+              while (yamlStack.length && (isList
+                ? yamlStack[yamlStack.length - 1].indent > lIndent
+                : yamlStack[yamlStack.length - 1].indent >= lIndent)) {
+                yamlStack.pop();
+              }
+              if (yamlStack.length) {
+                yamlKeys[i] = yamlStack.map(function (e) { return e.key; }).join('.');
+              }
+            }
+          }
           continue;
         }
         if (fence) {
@@ -113,6 +256,7 @@
           continue;
         }
         kinds[i] = 'prose';
+        stepMultilineMath(mathState, line, i, mathBlocks, lang);
         // Collect Pandoc/Quarto {#id} labels and LaTeX \label{...}
         var cleanLine = stripInlineCode(line);
         var idRe = /\{[^{}]*#([A-Za-z0-9_:.+-]+)/g;
@@ -127,8 +271,20 @@
         }
         var rx = extractLineRefs(cleanLine, lang);
         rx.xrefs.forEach(function (k) { allXrefs[k] = true; });
+        var fn = extractFootnotes(cleanLine);
+        fn.defs.forEach(function (id) { footnoteDefs[id] = true; lineFootnoteDefs[i].push(id); });
+        fn.refs.forEach(function (id) { allFootnoteRefs[id] = true; lineFootnoteRefs[i].push(id); });
       }
-      return { kinds: kinds, chunks: chunks, labels: labels, lineLabels: lineLabels, allXrefs: allXrefs };
+      if (mathState.cur) {
+        mathState.cur.tex = mathState.cur.lines.join('\n').trim();
+        mathState.cur.end = lines.length - 1;
+      }
+      return {
+        kinds: kinds, chunks: chunks, yamlKeys: yamlKeys, mathBlocks: mathBlocks,
+        labels: labels, lineLabels: lineLabels, allXrefs: allXrefs,
+        footnoteDefs: footnoteDefs, allFootnoteRefs: allFootnoteRefs,
+        lineFootnoteDefs: lineFootnoteDefs, lineFootnoteRefs: lineFootnoteRefs
+      };
     }
 
     if (lang === 'latex') {
@@ -143,6 +299,7 @@
         m = /\\begin\{(verbatim|lstlisting|minted)\}/.exec(line);
         if (m) { inVerb = m[1]; kinds[i] = 'fence'; continue; }
         kinds[i] = 'prose';
+        stepMultilineMath(mathState, line, i, mathBlocks, lang);
         var cl = stripLatexComment(line);
         var lRe = /\\label\{([^}]+)\}/g;
         while ((m = lRe.exec(cl)) !== null) {
@@ -152,7 +309,16 @@
         var r2 = extractLineRefs(cl, lang);
         r2.xrefs.forEach(function (xk) { allXrefs[xk] = true; });
       }
-      return { kinds: kinds, chunks: chunks, labels: labels, lineLabels: lineLabels, allXrefs: allXrefs };
+      if (mathState.cur) {
+        mathState.cur.tex = mathState.cur.lines.join('\n').trim();
+        mathState.cur.end = lines.length - 1;
+      }
+      return {
+        kinds: kinds, chunks: chunks, yamlKeys: yamlKeys, mathBlocks: mathBlocks,
+        labels: labels, lineLabels: lineLabels, allXrefs: allXrefs,
+        footnoteDefs: footnoteDefs, allFootnoteRefs: allFootnoteRefs,
+        lineFootnoteDefs: lineFootnoteDefs, lineFootnoteRefs: lineFootnoteRefs
+      };
     }
 
     return null;
@@ -221,14 +387,287 @@
     return out;
   }
 
+  function multisetDiff(a, b) {
+    var counts = Object.create(null);
+    var out = [], i, k;
+    for (i = 0; i < b.length; i++) {
+      k = b[i];
+      counts[k] = (counts[k] || 0) + 1;
+    }
+    for (i = 0; i < a.length; i++) {
+      k = a[i];
+      if (counts[k] > 0) counts[k]--;
+      else out.push(k);
+    }
+    return out;
+  }
+
+  function uniqueList(arr) {
+    var out = [], seen = Object.create(null);
+    for (var i = 0; i < arr.length; i++) {
+      if (!seen[arr[i]]) { seen[arr[i]] = true; out.push(arr[i]); }
+    }
+    return out;
+  }
+
+  function arraysEqual(a, b) {
+    if (a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) return false;
+    }
+    return true;
+  }
+
   function fmtList(keys, prefix) {
     var shown = keys.slice(0, 3).map(function (k) { return (prefix || '') + k; });
     if (keys.length > 3) shown.push('+' + (keys.length - 3) + ' more');
     return shown.join(', ');
   }
 
+  function spacesOf(n) {
+    var s = '';
+    for (var i = 0; i < n; i++) s += ' ';
+    return s;
+  }
+
+  /* Extract inline executable code expressions (`r ...`, `{r} ...`, `{python} ...`, etc.). */
+  function extractInlineExec(line) {
+    var out = [], m;
+    var re = /`(?:\{(?:r|python|julia|ojs)\}|r)\s+[^`]+`/gi;
+    while ((m = re.exec(line)) !== null) {
+      if (m.index > 0 && line.charAt(m.index - 1) === '`') continue;
+      out.push(m[0]);
+    }
+    return out;
+  }
+
+  /* Extract numeric literals from prose (excluding inline code spans). */
+  function extractNumbers(line) {
+    var clean = stripInlineCode(line);
+    var out = [], m;
+    var re = /\b\d+(?:[.,]\d+)?(?:%|\b)/g;
+    while ((m = re.exec(clean)) !== null) out.push(m[0]);
+    return out;
+  }
+
+  /* Extract single-line display and inline math expressions (plain ES5, no lookbehind). */
+  function extractLineMath(rawLine, lang) {
+    var work = lang === 'latex' ? stripLatexComment(rawLine) : stripInlineCode(rawLine);
+    var hits = [];
+    var idx, j, inner, m;
+
+    // 1. Single-line $$...$$
+    idx = 0;
+    while (idx < work.length) {
+      idx = work.indexOf('$$', idx);
+      if (idx < 0) break;
+      if (isEscaped(work, idx)) { idx += 2; continue; }
+      j = work.indexOf('$$', idx + 2);
+      while (j >= 0 && isEscaped(work, j)) j = work.indexOf('$$', j + 2);
+      if (j < 0) break;
+      inner = work.slice(idx + 2, j).trim();
+      if (inner) hits.push({ index: idx, tex: inner });
+      work = work.slice(0, idx) + spacesOf(j + 2 - idx) + work.slice(j + 2);
+      idx = j + 2;
+    }
+
+    // 2. Single-line \begin{equation|align|gather|eqnarray}...\end{...}
+    var envRe = /\\begin\{(equation|align|gather|eqnarray)(\*?)\}([^\n]*?)\\end\{\1\2\}/g;
+    while ((m = envRe.exec(work)) !== null) {
+      inner = m[3].trim();
+      if (inner) hits.push({ index: m.index, tex: inner });
+      work = work.slice(0, m.index) + spacesOf(m[0].length) + work.slice(m.index + m[0].length);
+      envRe.lastIndex = m.index + m[0].length;
+    }
+
+    // 3. Single-line \[...\]
+    idx = 0;
+    while (idx < work.length) {
+      idx = work.indexOf('\\[', idx);
+      if (idx < 0) break;
+      if (isEscaped(work, idx)) { idx += 2; continue; }
+      j = work.indexOf('\\]', idx + 2);
+      while (j >= 0 && isEscaped(work, j)) j = work.indexOf('\\]', j + 2);
+      if (j < 0) break;
+      inner = work.slice(idx + 2, j).trim();
+      if (inner) hits.push({ index: idx, tex: inner });
+      work = work.slice(0, idx) + spacesOf(j + 2 - idx) + work.slice(j + 2);
+      idx = j + 2;
+    }
+
+    // 4. Single-line \(...\)
+    idx = 0;
+    while (idx < work.length) {
+      idx = work.indexOf('\\(', idx);
+      if (idx < 0) break;
+      if (isEscaped(work, idx)) { idx += 2; continue; }
+      j = work.indexOf('\\)', idx + 2);
+      while (j >= 0 && isEscaped(work, j)) j = work.indexOf('\\)', j + 2);
+      if (j < 0) break;
+      inner = work.slice(idx + 2, j).trim();
+      if (inner) hits.push({ index: idx, tex: inner });
+      work = work.slice(0, idx) + spacesOf(j + 2 - idx) + work.slice(j + 2);
+      idx = j + 2;
+    }
+
+    // 5. Inline $...$ (ignoring escaped \$ and currency amounts like $50 or $50 - $60)
+    idx = 0;
+    while (idx < work.length) {
+      idx = work.indexOf('$', idx);
+      if (idx < 0) break;
+      if (isEscaped(work, idx) || work.charAt(idx + 1) === '$') { idx++; continue; }
+      j = idx + 1;
+      var closed = -1;
+      while (j < work.length) {
+        if (work.charAt(j) === '\n') break;
+        if (work.charAt(j) === '$' && !isEscaped(work, j) && work.charAt(j + 1) !== '$') {
+          closed = j;
+          break;
+        }
+        j++;
+      }
+      if (closed < 0) break;
+      inner = work.slice(idx + 1, closed);
+      var trimmed = inner.trim();
+      var looksCurrency = !trimmed ||
+        /^\s*\d+(?:[.,]\d+)?\s*$/.test(inner) ||
+        /^\s*\d+(?:[.,]\d+)?-\s*$/.test(inner) ||
+        (/^\s*\d+(?:[.,]\d+)?(?:\s|$|[,.;:)])/.test(inner) &&
+          (/\s$/.test(inner) || !/[=<>\\^_+\-*\/{}]/.test(inner)));
+      if (looksCurrency) {
+        idx++;
+        continue;
+      }
+      hits.push({ index: idx, tex: trimmed });
+      idx = closed + 1;
+    }
+
+    hits.sort(function (a, b) { return a.index - b.index; });
+    return hits.map(function (h) { return h.tex; });
+  }
+
+  function mathOps(tex) {
+    var s = tex.replace(/\\label\{[^}]*\}/g, '');
+    var out = [], m;
+    var re = /\\(?:leq|le|geq|ge|neq|ne|pm)(?![A-Za-z])|[<>=+\-]/g;
+    while ((m = re.exec(s)) !== null) {
+      var op = m[0];
+      if (op === '\\leq') op = '\\le';
+      else if (op === '\\geq') op = '\\ge';
+      else if (op === '\\neq') op = '\\ne';
+      out.push(op);
+    }
+    return out.join(' ');
+  }
+
+  function collectMathRange(lines, doc, from, to, lang) {
+    var out = [], seenBlock = Object.create(null);
+    if (from === to && from > 0 && from < lines.length &&
+        doc.mathBlocks[from - 1] && doc.mathBlocks[from - 1] === doc.mathBlocks[from]) {
+      if (doc.mathBlocks[from].tex) out.push(doc.mathBlocks[from].tex);
+      return out;
+    }
+    for (var i = from; i < to; i++) {
+      if (doc.kinds[i] !== 'prose') continue;
+      var mb = doc.mathBlocks[i];
+      if (mb) {
+        if (!seenBlock[mb.start]) {
+          seenBlock[mb.start] = true;
+          if (mb.tex) out.push(mb.tex);
+        }
+        continue;
+      }
+      var lm = extractLineMath(lines[i], lang);
+      if (lm.length) out = out.concat(lm);
+    }
+    return out;
+  }
+
+  function parsePipeRow(line) {
+    var trimmed = line.trim();
+    if (trimmed.charAt(0) === '|') trimmed = trimmed.slice(1);
+    if (trimmed.length && trimmed.charAt(trimmed.length - 1) === '|') {
+      trimmed = trimmed.slice(0, trimmed.length - 1);
+    }
+    var cells = [], cur = '';
+    for (var i = 0; i < trimmed.length; i++) {
+      if (trimmed.charAt(i) === '|' && !isEscaped(trimmed, i)) {
+        cells.push(cur.trim());
+        cur = '';
+      } else {
+        cur += trimmed.charAt(i);
+      }
+    }
+    cells.push(cur.trim());
+    return cells;
+  }
+
+  function collectTableRows(lines, doc, from, to) {
+    var rows = [];
+    for (var i = from; i < to; i++) {
+      if (doc.kinds[i] !== 'prose') continue;
+      if (!PIPE_ROW_RE.test(lines[i]) || PIPE_SEP_RE.test(lines[i])) continue;
+      var isHeader = (i + 1 < lines.length && doc.kinds[i + 1] === 'prose' && PIPE_SEP_RE.test(lines[i + 1]));
+      rows.push({ cells: parsePipeRow(lines[i]), isHeader: isHeader });
+    }
+    return rows;
+  }
+
+  function adjacentTableCols(lines, doc, from, to) {
+    var idx;
+    for (idx = from - 1; idx >= 0; idx--) {
+      if (doc.kinds[idx] !== 'prose' || !PIPE_ROW_RE.test(lines[idx])) break;
+      if (!PIPE_SEP_RE.test(lines[idx])) return parsePipeRow(lines[idx]).length;
+    }
+    for (idx = to; idx < lines.length; idx++) {
+      if (doc.kinds[idx] !== 'prose' || !PIPE_ROW_RE.test(lines[idx])) break;
+      if (!PIPE_SEP_RE.test(lines[idx])) return parsePipeRow(lines[idx]).length;
+    }
+    return -1;
+  }
+
+  function normImgPath(p) {
+    return String(p || '').replace(/\\/g, '/').replace(/^\.\//, '');
+  }
+
+  function extractImages(lines, doc, from, to) {
+    var imgs = [], m;
+    for (var i = from; i < to; i++) {
+      if (doc.kinds[i] !== 'prose') continue;
+      var clean = stripInlineCode(lines[i]);
+      var re = /!\[([^\]]*)\]\(([^)\s]+)(?:[^)]*)\)/g;
+      while ((m = re.exec(clean)) !== null) {
+        imgs.push({ alt: m[1], path: m[2] });
+      }
+    }
+    return imgs;
+  }
+
+  function extractCallouts(lines, doc, from, to) {
+    var out = [], m;
+    for (var i = from; i < to; i++) {
+      if (doc.kinds[i] !== 'prose') continue;
+      m = CALLOUT_RE.exec(lines[i]);
+      if (m) out.push(m[1].toLowerCase());
+    }
+    return out;
+  }
+
+  function extractShortcodes(lines, doc, from, to) {
+    var out = [], m;
+    for (var i = from; i < to; i++) {
+      if (doc.kinds[i] !== 'prose') continue;
+      var clean = stripInlineCode(lines[i]);
+      var re = /\{\{<\s*([a-zA-Z0-9_-]+)([^>]*?)>\}\}/g;
+      while ((m = re.exec(clean)) !== null) {
+        out.push({ name: m[1].toLowerCase(), raw: m[0].replace(/\s+/g, ' ').trim() });
+      }
+    }
+    return out;
+  }
+
   function collectRange(lines, doc, from, to, lang) {
-    var cites = [], xrefs = [], lbls = [];
+    var cites = [], xrefs = [], lbls = [], fnDefs = [], fnRefs = [];
     for (var i = from; i < to; i++) {
       if (doc.kinds[i] === 'prose') {
         var r = extractLineRefs(lines[i], lang);
@@ -238,11 +677,17 @@
       if (doc.lineLabels[i] && doc.lineLabels[i].length) {
         lbls = lbls.concat(doc.lineLabels[i]);
       }
+      if (doc.lineFootnoteDefs && doc.lineFootnoteDefs[i] && doc.lineFootnoteDefs[i].length) {
+        fnDefs = fnDefs.concat(doc.lineFootnoteDefs[i]);
+      }
+      if (doc.lineFootnoteRefs && doc.lineFootnoteRefs[i] && doc.lineFootnoteRefs[i].length) {
+        fnRefs = fnRefs.concat(doc.lineFootnoteRefs[i]);
+      }
     }
-    return { cites: cites, xrefs: xrefs, labels: lbls };
+    return { cites: cites, xrefs: xrefs, labels: lbls, fnDefs: fnDefs, fnRefs: fnRefs };
   }
 
-  function analyse(res, lang, bib) {
+  function analyse(res, lang, bib, assets) {
     var empty = { items: [], byBlock: Object.create(null), bibFiles: [], highCount: 0 };
     if (!res || !res.blocks || !res.blocks.length || !DOC_LANGS[lang]) return empty;
     if (res.lines.length < 2) return empty;
@@ -258,10 +703,20 @@
     var bibSet = setOf(bibKeys);
     var bibDesc = bibFiles.length ? bibFiles.join(', ') : 'bibliography';
 
+    var missingImgList = toArray(assets && assets.missingImages);
+    var missingImgSet = Object.create(null);
+    missingImgList.forEach(function (p) {
+      missingImgSet[p] = true;
+      missingImgSet[normImgPath(p)] = true;
+    });
+
     var items = [], byBlock = Object.create(null);
-    function push(bi, row, line, kind, severity, title, detail) {
+    function push(bi, row, line, kind, severity, title, detail, extra) {
       var it = { id: items.length, block: bi, row: row, line: line,
                  kind: kind, severity: severity, title: title, detail: detail };
+      if (extra) {
+        Object.keys(extra).forEach(function (k) { it[k] = extra[k]; });
+      }
       items.push(it);
       (byBlock[bi] = byBlock[bi] || []).push(it);
     }
@@ -364,6 +819,277 @@
           }
         }
       }
+
+      // 4. Inline executable code guard (Quarto / Markdown)
+      if (lang === 'quarto' || lang === 'markdown') {
+        var oldInline = [], newInline = [], oldNums = [], newNums = [], li;
+        for (li = blk.aStart; li < blk.aEnd; li++) {
+          if (oldDoc.kinds[li] !== 'prose') continue;
+          oldInline = oldInline.concat(extractInlineExec(baseLines[li]));
+          oldNums = oldNums.concat(extractNumbers(baseLines[li]));
+        }
+        for (li = blk.bStart; li < blk.bEnd; li++) {
+          if (newDoc.kinds[li] !== 'prose') continue;
+          newInline = newInline.concat(extractInlineExec(sideLines[li]));
+          newNums = newNums.concat(extractNumbers(sideLines[li]));
+        }
+        var removedInline = uniqueList(multisetDiff(oldInline, newInline));
+        var addedInline = uniqueList(multisetDiff(newInline, oldInline));
+        if (removedInline.length && newInline.length < oldInline.length) {
+          var newLitNums = multisetDiff(newNums, oldNums);
+          if (newLitNums.length) {
+            push(bi, blk.row, lineNum, 'inline', 'high',
+              'Inline code replaced with hardcoded value',
+              'Dynamic expression removed (' + fmtList(removedInline) + ') and a literal number was introduced');
+          } else {
+            push(bi, blk.row, lineNum, 'inline', 'high',
+              'Inline code expression removed',
+              fmtList(removedInline));
+          }
+        } else if (addedInline.length) {
+          push(bi, blk.row, lineNum, 'inline', 'warn',
+            'Inline code expression edited',
+            fmtList(addedInline));
+        }
+      }
+
+      // 5. YAML front-matter & execution-policy diff (Quarto / Markdown)
+      if (lang === 'quarto' || lang === 'markdown') {
+        var yamlKeySeen = Object.create(null), yamlTouched = [];
+        function collectYamlKeys(doc, from, to) {
+          for (var i = from; i < to; i++) {
+            if (doc.kinds[i] !== 'yaml') continue;
+            var k = doc.yamlKeys[i];
+            if (k && !yamlKeySeen[k]) {
+              yamlKeySeen[k] = true;
+              yamlTouched.push(k);
+            }
+          }
+        }
+        collectYamlKeys(oldDoc, blk.aStart, blk.aEnd);
+        collectYamlKeys(newDoc, blk.bStart, blk.bEnd);
+        if (yamlTouched.length) {
+          var critYaml = yamlTouched.some(isYamlCriticalKey);
+          if (critYaml) {
+            push(bi, blk.row, lineNum, 'yaml', 'high',
+              'YAML execution/header setting changed (' + fmtList(yamlTouched) + ')',
+              'Header change affects document execution or references');
+          } else {
+            push(bi, blk.row, lineNum, 'yaml', 'warn',
+              'YAML front matter changed (' + fmtList(yamlTouched) + ')',
+              'Document metadata edited');
+          }
+        }
+      }
+
+      // 6. Math / LaTeX equation changes (Quarto / Markdown / LaTeX)
+      var oldMath = collectMathRange(baseLines, oldDoc, blk.aStart, blk.aEnd, lang);
+      var newMath = collectMathRange(sideLines, newDoc, blk.bStart, blk.bEnd, lang);
+      if ((oldMath.length || newMath.length) && !arraysEqual(oldMath, newMath)) {
+        var pStart = 0;
+        while (pStart < oldMath.length && pStart < newMath.length && oldMath[pStart] === newMath[pStart]) pStart++;
+        var oEnd = oldMath.length, nEnd = newMath.length;
+        while (oEnd > pStart && nEnd > pStart && oldMath[oEnd - 1] === newMath[nEnd - 1]) {
+          oEnd--;
+          nEnd--;
+        }
+        var diffOldM = oldMath.slice(pStart, oEnd);
+        var diffNewM = newMath.slice(pStart, nEnd);
+        var signChanged = false;
+        if (diffOldM.length && diffNewM.length) {
+          var oldOpsSig = diffOldM.map(mathOps).join(' | ');
+          var newOpsSig = diffNewM.map(mathOps).join(' | ');
+          signChanged = oldOpsSig !== newOpsSig;
+        }
+        var mathSev = signChanged ? 'high' : 'warn';
+        push(bi, blk.row, lineNum, 'math', mathSev,
+          mathSev === 'high' ? 'Equation sign or relation changed' : 'Equation edited',
+          'Click to preview old and new equation',
+          { math: { old: diffOldM[0] || '', new: diffNewM[0] || '' } });
+      }
+
+      // 7. Markdown / Quarto pipe-table changes (Quarto / Markdown)
+      if (lang === 'quarto' || lang === 'markdown') {
+        var oldRows = collectTableRows(baseLines, oldDoc, blk.aStart, blk.aEnd);
+        var newRows = collectTableRows(sideLines, newDoc, blk.bStart, blk.bEnd);
+        if (oldRows.length || newRows.length) {
+          var structChanged = false;
+          var oldHdrs = oldRows.filter(function (r) { return r.isHeader; });
+          var newHdrs = newRows.filter(function (r) { return r.isHeader; });
+          if (oldHdrs.length !== newHdrs.length) {
+            structChanged = true;
+          } else {
+            for (var hi = 0; hi < oldHdrs.length; hi++) {
+              if (!arraysEqual(oldHdrs[hi].cells, newHdrs[hi].cells)) {
+                structChanged = true;
+                break;
+              }
+            }
+          }
+          if (!structChanged) {
+            var refCols = -1;
+            if (oldRows.length) refCols = oldRows[0].cells.length;
+            else refCols = adjacentTableCols(sideLines, newDoc, blk.bStart, blk.bEnd);
+            if (refCols < 0 && newRows.length) refCols = newRows[0].cells.length;
+            var allTableRows = oldRows.concat(newRows);
+            for (var ri = 0; ri < allTableRows.length; ri++) {
+              if (allTableRows[ri].cells.length !== refCols) {
+                structChanged = true;
+                break;
+              }
+            }
+          }
+          if (structChanged) {
+            push(bi, blk.row, lineNum, 'table', 'high',
+              'Table structure changed',
+              'Columns or header row modified');
+          } else {
+            var nCells = 0, nNums = 0;
+            var maxRows = Math.max(oldRows.length, newRows.length);
+            for (var tr = 0; tr < maxRows; tr++) {
+              var oc = oldRows[tr] ? oldRows[tr].cells : [];
+              var nc = newRows[tr] ? newRows[tr].cells : [];
+              var maxCols = Math.max(oc.length, nc.length);
+              for (var tc = 0; tc < maxCols; tc++) {
+                var ov = tc < oc.length ? oc[tc] : '';
+                var nv = tc < nc.length ? nc[tc] : '';
+                if (ov !== nv) {
+                  nCells++;
+                  if (/\d/.test(ov) || /\d/.test(nv)) nNums++;
+                }
+              }
+            }
+            if (nCells > 0) {
+              push(bi, blk.row, lineNum, 'table', 'warn',
+                'Table cells edited (' + nCells + (nCells === 1 ? ' cell' : ' cells') + (nNums ? ', ' + nNums + ' numeric' : '') + ')',
+                'Verify table values and alignment');
+            }
+          }
+        }
+      }
+
+      // 8. Figure links, captions & missing images (Quarto / Markdown)
+      if (lang === 'quarto' || lang === 'markdown') {
+        var oldImgs = extractImages(baseLines, oldDoc, blk.aStart, blk.aEnd);
+        var newImgs = extractImages(sideLines, newDoc, blk.bStart, blk.bEnd);
+        if (oldImgs.length || newImgs.length) {
+          var missingFound = [], missingSeen = Object.create(null);
+          newImgs.forEach(function (img) {
+            if ((missingImgSet[img.path] || missingImgSet[normImgPath(img.path)]) && !missingSeen[img.path]) {
+              missingSeen[img.path] = true;
+              missingFound.push(img.path);
+            }
+          });
+          if (missingFound.length) {
+            missingFound.forEach(function (p) {
+              push(bi, blk.row, lineNum, 'figure', 'high',
+                'Missing image file: ' + p,
+                'Image path not found on disk');
+            });
+          } else {
+            var oldPaths = oldImgs.map(function (img) { return img.path; });
+            var newPaths = newImgs.map(function (img) { return img.path; });
+            if (!arraysEqual(oldPaths, newPaths)) {
+              var changedPaths = setDiff(newPaths, setOf(oldPaths));
+              var showPath = changedPaths.length ? changedPaths[0] : (newPaths[0] || oldPaths[0]);
+              push(bi, blk.row, lineNum, 'figure', 'warn',
+                'Figure image changed: ' + showPath,
+                'Verify updated figure file');
+            } else {
+              var oldAlts = oldImgs.map(function (img) { return img.alt; });
+              var newAlts = newImgs.map(function (img) { return img.alt; });
+              if (!arraysEqual(oldAlts, newAlts)) {
+                var capPath = newPaths[0];
+                for (var ci = 0; ci < newImgs.length; ci++) {
+                  if (oldAlts[ci] !== newAlts[ci]) { capPath = newPaths[ci]; break; }
+                }
+                push(bi, blk.row, lineNum, 'figure', 'warn',
+                  'Figure caption/alt text edited',
+                  capPath);
+              }
+            }
+          }
+        }
+      }
+
+      // 9. Footnotes, callouts & Quarto shortcodes (Quarto / Markdown)
+      if (lang === 'quarto' || lang === 'markdown') {
+        // 9a. Footnotes
+        var addedFnRefs = setDiff(newR.fnRefs, setOf(oldR.fnRefs));
+        addedFnRefs.forEach(function (id) {
+          if (!newDoc.footnoteDefs[id]) {
+            push(bi, blk.row, lineNum, 'footnote', 'high',
+              'Undefined footnote: [^' + id + ']',
+              'No matching footnote definition found');
+          }
+        });
+        var removedFnDefs = setDiff(oldR.fnDefs, setOf(newR.fnDefs));
+        removedFnDefs.forEach(function (id) {
+          if (!newDoc.footnoteDefs[id] && newDoc.allFootnoteRefs[id]) {
+            push(bi, blk.row, lineNum, 'footnote', 'high',
+              'Removed footnote still referenced: [^' + id + ']',
+              'Still referenced elsewhere in the document');
+          }
+        });
+
+        // 9b. Callouts
+        var oldCallouts = extractCallouts(baseLines, oldDoc, blk.aStart, blk.aEnd);
+        var newCallouts = extractCallouts(sideLines, newDoc, blk.bStart, blk.bEnd);
+        if ((oldCallouts.length || newCallouts.length) && !arraysEqual(oldCallouts, newCallouts)) {
+          var cTitle, cDetail;
+          if (oldCallouts.length && newCallouts.length) {
+            var fromType = oldCallouts[0], toType = newCallouts[0];
+            for (var coi = 0; coi < Math.min(oldCallouts.length, newCallouts.length); coi++) {
+              if (oldCallouts[coi] !== newCallouts[coi]) {
+                fromType = oldCallouts[coi];
+                toType = newCallouts[coi];
+                break;
+              }
+            }
+            cTitle = 'Callout changed (' + fromType + ' -> ' + toType + ')';
+            cDetail = 'Quarto callout type modified';
+          } else if (newCallouts.length) {
+            cTitle = 'Callout changed (added ' + fmtList(newCallouts) + ')';
+            cDetail = 'Quarto callout block added';
+          } else {
+            cTitle = 'Callout changed (removed ' + fmtList(oldCallouts) + ')';
+            cDetail = 'Quarto callout block removed';
+          }
+          push(bi, blk.row, lineNum, 'callout', 'warn', cTitle, cDetail);
+        }
+
+        // 9c. Quarto shortcodes
+        var oldSC = extractShortcodes(baseLines, oldDoc, blk.aStart, blk.aEnd);
+        var newSC = extractShortcodes(sideLines, newDoc, blk.bStart, blk.bEnd);
+        if (oldSC.length || newSC.length) {
+          var oldSCRaws = oldSC.map(function (s) { return s.raw; });
+          var newSCRaws = newSC.map(function (s) { return s.raw; });
+          var addedSCRaws = setOf(multisetDiff(newSCRaws, oldSCRaws));
+          var removedSCRaws = setOf(multisetDiff(oldSCRaws, newSCRaws));
+          var highSCNames = [], warnSCNames = [];
+          var highSCSeen = Object.create(null), warnSCSeen = Object.create(null);
+          function recordSC(sc, diffSet) {
+            if (!diffSet[sc.raw]) return;
+            if (SHORTCODE_HIGH[sc.name]) {
+              if (!highSCSeen[sc.name]) { highSCSeen[sc.name] = true; highSCNames.push(sc.name); }
+            } else {
+              if (!warnSCSeen[sc.name]) { warnSCSeen[sc.name] = true; warnSCNames.push(sc.name); }
+            }
+          }
+          newSC.forEach(function (sc) { recordSC(sc, addedSCRaws); });
+          oldSC.forEach(function (sc) { recordSC(sc, removedSCRaws); });
+          highSCNames.forEach(function (name) {
+            push(bi, blk.row, lineNum, 'shortcode', 'high',
+              'Shortcode changed: {{< ' + name + ' >}}',
+              'Included or embedded content changed');
+          });
+          warnSCNames.forEach(function (name) {
+            push(bi, blk.row, lineNum, 'shortcode', 'warn',
+              'Shortcode edited: {{< ' + name + ' >}}',
+              'Quarto shortcode modified');
+          });
+        }
+      }
     });
 
     var highCount = items.filter(function (it) { return it.severity === 'high'; }).length;
@@ -372,6 +1098,12 @@
 
   return {
     analyse: analyse,
-    _internal: { scanDoc: scanDoc, extractLineRefs: extractLineRefs, hasLabel: hasLabel }
+    _internal: {
+      scanDoc: scanDoc,
+      extractLineRefs: extractLineRefs,
+      hasLabel: hasLabel,
+      extractLineMath: extractLineMath,
+      extractInlineExec: extractInlineExec
+    }
   };
 });

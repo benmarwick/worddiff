@@ -24,7 +24,7 @@ w <- diff_texts(old, new, filename = "chapter.qmd")
 out <- tempfile(fileext = ".html")
 diff_save(w, out, title = "Chapter revision")
 file.size(out)
-#> [1] 203331
+#> [1] 283436
 ```
 
 In the interactive
