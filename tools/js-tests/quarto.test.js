@@ -402,4 +402,155 @@ test('renderMathHtml is XSS-safe and resilient to malformed inputs', () => {
   assert.doesNotThrow(() => Q.renderMathHtml('x^'));
   assert.doesNotThrow(() => Q.renderMathHtml('\\frac{1}'));
   assert.doesNotThrow(() => Q.renderMathHtml('{'.repeat(100) + 'x' + '}'.repeat(100)));
+  assert.doesNotThrow(() => Q.renderMathHtml('\\sqrt['.repeat(12000)));
+  assert.doesNotThrow(() => Q.renderMathHtml('\\frac{'.repeat(500) + 'x'));
+});
+
+test('proseWordCount handles nested divs, display math, tables, footnotes, shortcodes, and LaTeX equation/newcommand', () => {
+  const qmd = [
+    '\uFEFF---',
+    'title: "Ignored Title"',
+    'abstract: |',
+    '  Not counted inside YAML block scalar.',
+    '...',
+    '',
+    ':::: {.panel-tabset}',
+    '::: {.callout-note}',
+    'Nested div prose[^fn1] with [ref link][r1] and \\$100 cost.',
+    ':::',
+    '::::',
+    '',
+    '[r1]: https://example.org/ignored-reference-url',
+    '{{< include _ignored_child.qmd >}}',
+    '',
+    '$$',
+    '\\hat{y}_i = \\beta_0 + \\frac{\\alpha}{\\sigma}',
+    '$$ {#eq-ignored}',
+    '',
+    'Inline $$E = mc^2$$ surrounded by prose.',
+    '',
+    '\\begin{align}',
+    'a &= b + c \\\\',
+    'd &= e + f',
+    '\\end{align}',
+    '',
+    '| Site | Formula | Mean |',
+    '|:-----|:--------|-----:|',
+    '| North | a \\| b | 12.4 |',
+    '',
+    '[^fn1]: Footnote prose counts.'
+  ];
+  // Expected prose words:
+  // "Nested div prose[^fn1] with [ref link][r1] and \$100 cost." -> Nested, div, prose, with, ref, link, and, 100, cost (9)
+  // "Inline $$E = mc^2$$ surrounded by prose." -> Inline, surrounded, by, prose (4)
+  // "| Site | Formula | Mean |" -> Site, Formula, Mean (3)
+  // "| North | a \| b | 12.4 |" -> North, a, b, 12.4 (4)
+  // "[^fn1]: Footnote prose counts." -> Footnote, prose, counts (3)
+  // Total = 9 + 4 + 3 + 4 + 3 = 23
+  assert.strictEqual(Q.proseWordCount(qmd, 'quarto'), 23);
+
+  const tex = [
+    '\\newcommand{\\E}[1]{\\mathbb{E}\\left[#1\\right]}',
+    '\\renewcommand*{\\vec}[1]{\\mathbf{#1}}',
+    '\\DeclareMathOperator*{\\argmin}{arg\\,min}',
+    '\\begin{document}',
+    'Visible prose sentence.',
+    '\\begin{equation}',
+    'y = \\beta_0 + \\beta_1 x',
+    '\\end{equation}',
+    '\\begin{align*}',
+    'u &= v + w',
+    '\\end{align*}',
+    '\\[ z = 1 + 2 \\]',
+    'Closing words here.',
+    '\\end{document}'
+  ];
+  // "Visible prose sentence." (3) + "Closing words here." (3) = 6
+  assert.strictEqual(Q.proseWordCount(tex, 'latex'), 6);
+});
+
+test('extractSections skips headings inside 4-backtick, tilde, comment, and display-math blocks and cleans titles', () => {
+  const doc = [
+    '---',
+    'title: Outline Edge Cases',
+    '...',
+    '',
+    '# Intro ## {#sec-intro .unnumbered}',
+    '',
+    '````markdown',
+    '```{r}',
+    '# Fake Heading Inside 4-Backtick Block',
+    '```',
+    '````',
+    '',
+    '~~~python',
+    '## Fake Heading Inside Tilde Fence',
+    '~~~',
+    '',
+    '<!--',
+    '### Fake Heading Inside HTML Comment',
+    '-->',
+    '',
+    '$$',
+    '# Fake Heading Inside Display Math',
+    '$$ {#eq-1}',
+    '',
+    '  ## Using C# in Practice {#sec-csharp}',
+    'Body text.',
+    '### Trailing Hashes Only ###',
+    'More body.'
+  ].join('\n');
+
+  const res = E.compute({ base: doc, sides: [doc.replace('Body text.', 'Updated body text.')] });
+  const out = Q.extractSections(res, 'quarto', null);
+  assert.strictEqual(out.hasOutline, true);
+  assert.deepStrictEqual(
+    out.sections.map(s => [s.level, s.title]),
+    [
+      [1, 'Intro'],
+      [2, 'Using C# in Practice'],
+      [3, 'Trailing Hashes Only']
+    ]
+  );
+  assert.strictEqual(out.sections[1].changes, 1);
+});
+
+test('renderMathHtml handles nested fractions, nth roots, aligned environments, line breaks, and escaped braces', () => {
+  // Nested \frac{\frac{a}{b}}{c}
+  assert.strictEqual(
+    Q.renderMathHtml('\\frac{\\frac{a}{b}}{c}'),
+    '<span class="wd-mfrac"><span class="wd-mnum"><span class="wd-mfrac"><span class="wd-mnum">a</span><span class="wd-mden">b</span></span></span><span class="wd-mden">c</span></span>'
+  );
+
+  // \sqrt[n]{x}
+  assert.strictEqual(
+    Q.renderMathHtml('\\sqrt[n]{x}'),
+    '<span class="wd-msqrt"><sup>n</sup>\u221a<span class="wd-mrad">x</span></span>'
+  );
+
+  // \begin{aligned}...\end{aligned} inside $$...$$ with & and \\[6pt]
+  const aligned = Q.renderMathHtml(
+    '$$\n\\begin{aligned}\n\\hat{y} &= \\bar{x} + \\tilde{z} \\\\[6pt]\nw &= \\mathrm{d}x + \\text{if } \\{a, b\\}\n\\end{aligned}\n$$'
+  );
+  assert.ok(!aligned.includes('\\begin'), 'must unwrap \\begin{aligned}: ' + aligned);
+  assert.ok(!aligned.includes('\\end'), 'must unwrap \\end{aligned}: ' + aligned);
+  assert.ok(!aligned.includes('&amp;'), 'must strip alignment & inside aligned: ' + aligned);
+  assert.ok(!aligned.includes('[6pt]'), 'must strip optional line-break spacing: ' + aligned);
+  assert.ok(aligned.includes('<br>'), 'must render \\\\ as <br>: ' + aligned);
+  assert.ok(aligned.includes('y\u0302'), 'must render \\hat{y}: ' + aligned);
+  assert.ok(aligned.includes('x\u0304'), 'must render \\bar{x}: ' + aligned);
+  assert.ok(aligned.includes('z\u0303'), 'must render \\tilde{z}: ' + aligned);
+  assert.ok(aligned.includes('{a, b}'), 'must render escaped braces: ' + aligned);
+
+  // Escaped braces inside \frac and \left\{ \right\}
+  assert.strictEqual(
+    Q.renderMathHtml('\\left\\{ \\frac{\\{a\\}}{\\{b\\}} \\right\\}'),
+    '{ <span class="wd-mfrac"><span class="wd-mnum">{a}</span><span class="wd-mden">{b}</span></span> }'
+  );
+
+  // \operatorname* and \textit
+  assert.strictEqual(
+    Q.renderMathHtml('\\operatorname*{arg\\,min}_x \\textit{loss}'),
+    '<span class="wd-mtext">arg min</span><sub>x</sub> <i>loss</i>'
+  );
 });

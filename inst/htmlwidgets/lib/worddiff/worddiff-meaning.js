@@ -392,46 +392,161 @@
   /* Which lines are prose                                               */
   /* ------------------------------------------------------------------ */
 
+  function isEscaped(str, idx) {
+    var bs = 0;
+    for (var i = idx - 1; i >= 0 && str.charAt(i) === '\\'; i--) bs++;
+    return (bs % 2) === 1;
+  }
+
+  function findUnescaped(str, needle, from) {
+    var idx = str.indexOf(needle, from || 0);
+    while (idx >= 0 && isEscaped(str, idx)) idx = str.indexOf(needle, idx + needle.length);
+    return idx;
+  }
+
+  function isFenceClose(line, fenceCh, fenceLen) {
+    var i = 0, n = line.length, count = 0;
+    while (i < n && (line.charAt(i) === ' ' || line.charAt(i) === '\t')) i++;
+    while (i < n && line.charAt(i) === fenceCh) { count++; i++; }
+    if (count < fenceLen) return false;
+    while (i < n && (line.charAt(i) === ' ' || line.charAt(i) === '\t' || line.charAt(i) === '\r')) i++;
+    return i === n;
+  }
+
+  /* Return index of an unclosed HTML comment '<!--' outside inline backticks, or -1. */
+  function findUnclosedHtmlComment(line) {
+    if (line.indexOf('<!--') < 0) return -1;
+    var i = 0, n = line.length;
+    while (i < n) {
+      var ch = line.charAt(i);
+      if (ch === '`') {
+        var te = i;
+        while (te < n && line.charAt(te) === '`') te++;
+        var tLen = te - i, j = te, closed = -1;
+        while (j < n) {
+          if (line.charAt(j) === '`') {
+            var ce = j;
+            while (ce < n && line.charAt(ce) === '`') ce++;
+            if (ce - j === tLen) { closed = ce; break; }
+            j = ce;
+          } else j++;
+        }
+        i = closed >= 0 ? closed : te;
+        continue;
+      }
+      if (ch === '<' && line.slice(i, i + 4) === '<!--') {
+        var endIdx = line.indexOf('-->', i + 4);
+        if (endIdx < 0) return i;
+        i = endIdx + 3;
+        continue;
+      }
+      i++;
+    }
+    return -1;
+  }
+
+  var MATH_ENV_RE = /^\s*\\begin\{(equation|align|alignat|gather|multline|eqnarray|flalign|displaymath)(\*?)\}/;
+  var LATEX_BLOCK_ENV_RE = /^\s*\\begin\{(verbatim|lstlisting|minted|equation|align|alignat|gather|multline|eqnarray|flalign|displaymath)(\*?)\}/;
+
   // For each line: null, or { s, e } (the prose part), brk (starts a new
   // paragraph unit) and solo (a unit on its own, such as a heading).
   function proseMask(lines, lang) {
     var out = [], i, line, m;
     if (lang === 'quarto' || lang === 'markdown') {
-      var front = false, fence = null, comment = false, math = false;
+      var front = false, fenceCh = '', fenceLen = 0, comment = false, mathClose = null;
       for (i = 0; i < lines.length; i++) {
         line = lines[i];
+        if (i === 0 && line.charCodeAt(0) === 0xFEFF) line = line.slice(1);
         if (i === 0 && /^---\s*$/.test(line)) { front = true; out.push(null); continue; }
         if (front) { if (/^(---|\.\.\.)\s*$/.test(line)) front = false; out.push(null); continue; }
-        if (fence) {
-          m = /^\s*(`{3,}|~{3,})\s*$/.exec(line);
-          if (m && m[1].charAt(0) === fence.charAt(0) && m[1].length >= fence.length) fence = null;
+        if (fenceLen) {
+          if (isFenceClose(line, fenceCh, fenceLen)) { fenceCh = ''; fenceLen = 0; }
           out.push(null); continue;
         }
-        m = /^\s*(`{3,}|~{3,})/.exec(line);
-        if (m) { fence = m[1]; out.push(null); continue; }
+        if (!comment && !mathClose) {
+          m = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+          if (m && !(m[1].charAt(0) === '`' && m[2].indexOf('`') >= 0)) {
+            fenceCh = m[1].charAt(0); fenceLen = m[1].length;
+            out.push(null); continue;
+          }
+        }
         if (comment) { if (line.indexOf('-->') >= 0) comment = false; out.push(null); continue; }
         if (/^\s*<!--/.test(line)) { if (line.indexOf('-->') < 0) comment = true; out.push(null); continue; }
-        if (math) { if (/\$\$\s*$/.test(line)) math = false; out.push(null); continue; }
-        if (/^\s*\$\$/.test(line)) { if (!/^\s*\$\$.*\$\$\s*$/.test(line) || /^\s*\$\$\s*$/.test(line)) math = !/^\s*\$\$.+\$\$\s*$/.test(line); out.push(null); continue; }
+        if (mathClose) {
+          var closedMath = mathClose === '$$' || mathClose === '\\]'
+            ? findUnescaped(line, mathClose, 0) >= 0
+            : line.indexOf(mathClose) >= 0;
+          if (closedMath) mathClose = null;
+          out.push(null); continue;
+        }
+        if (/^\s*\$\$/.test(line)) {
+          var openAt = line.indexOf('$$');
+          if (findUnescaped(line, '$$', openAt + 2) < 0) mathClose = '$$';
+          out.push(null); continue;
+        }
+        if (/^\s*\\\[/.test(line)) {
+          var bOpenAt = line.indexOf('\\[');
+          if (findUnescaped(line, '\\]', bOpenAt + 2) < 0) mathClose = '\\]';
+          out.push(null); continue;
+        }
+        m = MATH_ENV_RE.exec(line);
+        if (m) {
+          var endTag = '\\end{' + m[1] + m[2] + '}';
+          if (line.indexOf(endTag, m.index + m[0].length) < 0) mathClose = endTag;
+          out.push(null); continue;
+        }
         if (!line.trim() || /^\s*#\|/.test(line) || /^\s*:::/.test(line) || /^\s*<[^>]+>\s*$/.test(line) ||
-            /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(line) || /^\s*\[[^\]]+\]:\s/.test(line) ||
-            /^\s*\{\{</.test(line) || /^\s*\\(newpage|pagebreak|clearpage)\b/.test(line)) { out.push(null); continue; }
+            /^\s*\{[#.][^{}]*\}\s*$/.test(line) ||
+            /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(line) || /^\s*\[[^\]^][^\]]*\]:\s/.test(line) ||
+            /^\s*\{\{</.test(line) || /^\s*\\(newpage|pagebreak|clearpage|newcommand|renewcommand|providecommand|DeclareMathOperator)\b/.test(line)) { out.push(null); continue; }
         var e = line.length;
-        if ((m = /^(#{1,6})\s+/.exec(line))) {
-          var attr = /\s*\{[#.][^}]*\}\s*$/.exec(line);
+        var uc = findUnclosedHtmlComment(line);
+        if (uc >= 0) {
+          comment = true;
+          e = uc;
+          if (!line.slice(0, e).trim()) { out.push(null); continue; }
+        }
+        var work = e < line.length ? line.slice(0, e) : line;
+        if ((m = /^(#{1,6})\s+/.exec(work))) {
+          var attr = /\s*\{[#.][^}]*\}\s*$/.exec(work);
           out.push({ s: m[0].length, e: attr ? attr.index : e, brk: true, solo: true }); continue;
         }
-        if (/^\s*\|/.test(line)) { out.push({ s: 0, e: e, brk: true, solo: true }); continue; }
-        if ((m = /^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/.exec(line))) { out.push({ s: m[0].length, e: e, brk: true }); continue; }
-        if ((m = /^\s*(?:>\s?)+/.exec(line))) { out.push({ s: m[0].length, e: e }); continue; }
-        if ((m = /^\[\^[^\]]+\]:\s*/.exec(line))) { out.push({ s: m[0].length, e: e, brk: true }); continue; }
+        if (/^\s*\|/.test(work)) { out.push({ s: 0, e: e, brk: true, solo: true }); continue; }
+        if ((m = /^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/.exec(work))) { out.push({ s: m[0].length, e: e, brk: true }); continue; }
+        if ((m = /^\s*(?:>\s?)+/.exec(work))) { out.push({ s: m[0].length, e: e }); continue; }
+        if ((m = /^\[\^[^\]]+\]:\s*/.exec(work))) { out.push({ s: m[0].length, e: e, brk: true }); continue; }
         out.push({ s: 0, e: e });
       }
       return out;
     }
     if (lang === 'latex') {
+      var latexClose = null;
       for (i = 0; i < lines.length; i++) {
         line = lines[i];
+        if (i === 0 && line.charCodeAt(0) === 0xFEFF) line = line.slice(1);
+        if (latexClose) {
+          var lcFound = latexClose === '$$' || latexClose === '\\]'
+            ? findUnescaped(line, latexClose, 0) >= 0
+            : line.indexOf(latexClose) >= 0;
+          if (lcFound) latexClose = null;
+          out.push(null); continue;
+        }
+        m = LATEX_BLOCK_ENV_RE.exec(line);
+        if (m) {
+          var lEnd = '\\end{' + m[1] + m[2] + '}';
+          if (line.indexOf(lEnd, m.index + m[0].length) < 0) latexClose = lEnd;
+          out.push(null); continue;
+        }
+        if (/^\s*\\\[/.test(line)) {
+          var lb = line.indexOf('\\[');
+          if (findUnescaped(line, '\\]', lb + 2) < 0) latexClose = '\\]';
+          out.push(null); continue;
+        }
+        if (/^\s*\$\$/.test(line)) {
+          var ld = line.indexOf('$$');
+          if (findUnescaped(line, '$$', ld + 2) < 0) latexClose = '$$';
+          out.push(null); continue;
+        }
         if (!line.trim() || /^\s*%/.test(line) || /^\s*\\[A-Za-z]+\*?(\[[^\]]*\])?(\{[^}]*\})*\s*(%.*)?$/.test(line) && !/^\s*\\(item|section|subsection|subsubsection|paragraph|caption)\b/.test(line)) {
           if ((m = /^\s*\\(section|subsection|subsubsection|paragraph|caption)\*?\{/.exec(line))) {
             var close = line.lastIndexOf('}');
@@ -563,13 +678,28 @@
   /* ------------------------------------------------------------------ */
 
   function windowFor(res, blk, k, masks) {
-    var rows = res.rows, lo = blk.row, hi = blk.lastRow, n;
-    function plain(r) {
-      var row = rows[r];
+    var rows = res.rows, lo = blk.row, hi = blk.lastRow, n, r;
+    function plain(ri) {
+      var row = rows[ri];
       if (!row || row.region >= 0) return null;
       var a = row.cells[0], b = row.cells[k];
       if (a.line === null || b.line === null) return null;
       return masks[0][a.line];
+    }
+    // Skip pure non-prose blocks (YAML, code chunks, display math, comments, blanks)
+    // unless they sit directly between two consecutive prose lines.
+    var hasProse = false;
+    for (r = lo; r <= hi; r++) {
+      var rca = rows[r].cells[0], rcb = rows[r].cells[k];
+      if ((rca && rca.line !== null && masks[0][rca.line]) ||
+          (rcb && rcb.line !== null && masks[k][rcb.line])) {
+        hasProse = true;
+        break;
+      }
+    }
+    if (!hasProse) {
+      var pUp = plain(lo - 1), pDn = plain(hi + 1);
+      if (!(pUp && !pUp.solo && pDn && !pDn.brk && !pDn.solo)) return null;
     }
     var mk = rows[lo].cells[0].line !== null ? masks[0][rows[lo].cells[0].line] : null;
     if (!(mk && mk.brk)) {
@@ -589,7 +719,7 @@
       }
     }
     var a0 = Infinity, a1 = -1, b0 = Infinity, b1 = -1;
-    for (var r = lo; r <= hi; r++) {
+    for (r = lo; r <= hi; r++) {
       var ca = rows[r].cells[0], cb = rows[r].cells[k];
       if (ca && ca.line !== null) { a0 = Math.min(a0, ca.line); a1 = Math.max(a1, ca.line); }
       if (cb && cb.line !== null) { b0 = Math.min(b0, cb.line); b1 = Math.max(b1, cb.line); }
