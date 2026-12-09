@@ -716,16 +716,6 @@
       return res;
     }
     function argmax(a) { var b = 0; for (var i = 1; i < a.length; i++) if (a[i] > a[b]) b = i; return b; }
-    async function probeWebGPU() {
-      if (typeof navigator === 'undefined' || !navigator.gpu || !navigator.gpu.requestAdapter) return null;
-      try {
-        var adapter = await navigator.gpu.requestAdapter();
-        if (!adapter) return null;
-        return { fp16: !!(adapter.features && adapter.features.has('shader-f16')) };
-      } catch (e) {
-        return null;
-      }
-    }
     self.onmessage = async function (ev) {
       var m = ev.data;
       try {
@@ -733,19 +723,10 @@
           self.postMessage({ type: 'stage', stage: 'library' });
           T = await import(m.lib);
           var env = T.env;
-          env.allowLocalModels = false;
-          env.allowRemoteModels = true;
-          env.remoteHost = m.models;
-          env.remotePathTemplate = '{model}/';
+          env.allowRemoteModels = false;
+          env.allowLocalModels = true;
+          env.localModelPath = m.models;
           env.useBrowserCache = false;
-          env.useWasmCache = false;
-          env.fetch = function (url, opts) {
-            var u = typeof url === 'string' ? url : (url && url.url) || '';
-            if (m.base && u.indexOf(m.base) !== 0) {
-              return Promise.reject(new Error('Blocked external model request: ' + u));
-            }
-            return fetch(url, opts);
-          };
           if (env.backends && env.backends.onnx && env.backends.onnx.wasm) {
             env.backends.onnx.wasm.wasmPaths = m.wasmPaths;
             env.backends.onnx.wasm.numThreads = m.threads || 1;
@@ -761,51 +742,19 @@
           };
           self.postMessage({ type: 'stage', stage: 'tokenizer' });
           tok = await T.AutoTokenizer.from_pretrained(m.model, { progress_callback: progress });
-          var dtypes = Array.isArray(m.dtypes) && m.dtypes.length ? m.dtypes : [m.dtype || 'q8'];
-          var gpu = await probeWebGPU();
-          var attempts = [];
-          if (gpu) {
-            if (gpu.fp16 && dtypes.indexOf('fp16') >= 0) attempts.push({ device: 'webgpu', dtype: 'fp16' });
-            if (dtypes.indexOf('q4') >= 0) attempts.push({ device: 'webgpu', dtype: 'q4' });
-            if (dtypes.indexOf('fp32') >= 0) attempts.push({ device: 'webgpu', dtype: 'fp32' });
-          }
-          attempts.push({ device: 'wasm', dtype: dtypes.indexOf('q8') >= 0 ? 'q8' : dtypes[dtypes.length - 1] });
-
-          var loadedDev = 'wasm', loadedDtype = 'q8', lastGot = null, passed = false, lastErr = null;
-          for (var ai = 0; ai < attempts.length; ai++) {
-            var cand = attempts[ai];
-            try {
-              self.postMessage({ type: 'stage', stage: 'model' });
-              model = await T.AutoModelForSequenceClassification.from_pretrained(
-                m.model, { dtype: cand.dtype, device: cand.device, progress_callback: progress }
-              );
-              var id2 = (model.config && model.config.id2label) || {};
-              order = ['contradiction', 'entailment', 'neutral'].map(function (name) {
-                var hit = -1;
-                Object.keys(id2).forEach(function (k) { if (String(id2[k]).toLowerCase() === name) hit = +k; });
-                return hit;
-              });
-              if (order.indexOf(-1) >= 0) throw new Error('the model\u2019s labels are not contradiction, entailment and neutral');
-              self.postMessage({ type: 'stage', stage: 'check' });
-              var got = await score(CHECK.map(function (c) { return c[0]; }), CHECK.map(function (c) { return c[1]; }));
-              var ok = got.every(function (p, i) { return argmax(p) === CHECK[i][2]; });
-              lastGot = got;
-              if (ok) {
-                loadedDev = cand.device; loadedDtype = cand.dtype; passed = true; break;
-              }
-              if (ai < attempts.length - 1) {
-                try { if (model && model.dispose) await model.dispose(); } catch (de) { /* ignore */ }
-                model = null;
-              }
-            } catch (err) {
-              lastErr = err;
-              try { if (model && model.dispose) await model.dispose(); } catch (de2) { /* ignore */ }
-              model = null;
-              if (ai === attempts.length - 1) throw err;
-            }
-          }
-          if (!passed && !lastGot && lastErr) throw lastErr;
-          self.postMessage({ type: 'ready', ok: passed, check: lastGot, device: loadedDev, dtype: loadedDtype });
+          self.postMessage({ type: 'stage', stage: 'model' });
+          model = await T.AutoModelForSequenceClassification.from_pretrained(m.model, { dtype: m.dtype || 'q8', device: 'wasm', progress_callback: progress });
+          var id2 = (model.config && model.config.id2label) || {};
+          order = ['contradiction', 'entailment', 'neutral'].map(function (name) {
+            var hit = -1;
+            Object.keys(id2).forEach(function (k) { if (String(id2[k]).toLowerCase() === name) hit = +k; });
+            return hit;
+          });
+          if (order.indexOf(-1) >= 0) throw new Error('the model\u2019s labels are not contradiction, entailment and neutral');
+          self.postMessage({ type: 'stage', stage: 'check' });
+          var got = await score(CHECK.map(function (c) { return c[0]; }), CHECK.map(function (c) { return c[1]; }));
+          var ok = got.every(function (p, i) { return argmax(p) === CHECK[i][2]; });
+          self.postMessage({ type: 'ready', ok: ok, check: got });
         } else if (m.type === 'score') {
           var items = m.items, size = m.batch || 4;
           for (var i = 0; i < items.length; i += size) {
@@ -835,7 +784,6 @@
     this.message = '';
     this.progress = 0;
     this.stage = '';              // library, tokenizer, model, check: the step loading is on
-    this.device = '';             // 'webgpu' or 'wasm' once ready
     this.cache = new Map();       // key -> { f, b }
     this.pending = new Map();     // key -> { key, a, b }
     this.sent = new Set();
@@ -870,12 +818,10 @@
       this.worker.onerror = function (ev) { self.fail('error', (ev && ev.message) || 'the model worker stopped'); };
       var threads = typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated && navigator.hardwareConcurrency
         ? Math.min(4, navigator.hardwareConcurrency) : 1;
-      this.worker.postMessage({ type: 'init', base: abs, lib: abs + 'lib/transformers.min.js', models: abs + 'models/',
-        // named files, so the loader can be served as .js (Transformers.js v4 uses asyncify)
-        wasmPaths: { mjs: abs + 'lib/ort-wasm-simd-threaded.asyncify.js', wasm: abs + 'lib/ort-wasm-simd-threaded.asyncify.wasm' },
-        model: this.opts.model || 'nli-deberta-v3-xsmall', dtype: this.opts.dtype || 'q8',
-        dtypes: Array.isArray(this.opts.dtypes) ? this.opts.dtypes : (this.opts.dtypes ? [this.opts.dtypes] : ['q8']),
-        threads: threads });
+      this.worker.postMessage({ type: 'init', lib: abs + 'lib/transformers.min.js', models: abs + 'models/',
+        // named files, so the loader can be served as .js
+        wasmPaths: { mjs: abs + 'lib/ort-wasm-simd-threaded.jsep.js', wasm: abs + 'lib/ort-wasm-simd-threaded.jsep.wasm' },
+        model: this.opts.model || 'nli-deberta-v3-xsmall', dtype: this.opts.dtype || 'q8', threads: threads });
     } catch (e) {
       this.fail('error', String((e && e.message) || e));
     }
@@ -898,7 +844,7 @@
       this.emit();
     } else if (m.type === 'ready') {
       if (!m.ok) { this.fail('failed', 'The model did not pass its self-check, so its readings are hidden.'); return; }
-      this.state = 'ready'; this.progress = 1; this.device = m.device || ''; this.emit();
+      this.state = 'ready'; this.progress = 1; this.emit();
       this.flush();
     } else if (m.type === 'scores') {
       var self = this, keys = [];

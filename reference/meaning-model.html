@@ -80,7 +80,7 @@ documents. Press <code>m</code> and <code>M</code> in the viewer to step through
 <span></span>
 <span><span class="fu">meaning_model_status</span><span class="op">(</span><span class="op">)</span></span>
 <span></span>
-<span><span class="fu">meaning_model_download</span><span class="op">(</span>force <span class="op">=</span> <span class="cn">FALSE</span>, quiet <span class="op">=</span> <span class="cn">FALSE</span>, webgpu <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
+<span><span class="fu">meaning_model_download</span><span class="op">(</span>force <span class="op">=</span> <span class="cn">FALSE</span>, quiet <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">meaning_model_remove</span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -96,24 +96,12 @@ documents. Press <code>m</code> and <code>M</code> in the viewer to step through
 <dt id="arg-quiet">quiet<a class="anchor" aria-label="anchor" href="#arg-quiet"></a></dt>
 <dd><p>Suppress progress messages.</p></dd>
 
-
-<dt id="arg-webgpu">webgpu<a class="anchor" aria-label="anchor" href="#arg-webgpu"></a></dt>
-<dd><p>Optional WebGPU weights to download alongside the default
-quantized WASM weights: <code>FALSE</code> (default, WASM <code>q8</code> only, ~125 MB),
-<code>TRUE</code> or <code>"fp16"</code> (adds <code>model_fp16.onnx</code>, ~143 MB, for GPUs with
-<code>shader-f16</code> such as Apple Silicon or RTX 20+), <code>"q4"</code> (adds
-<code>model_q4.onnx</code>, ~230 MB, works on all WebGPU GPUs), or <code>"fp32"</code> (adds
-<code>model.onnx</code>, ~284 MB, works on all WebGPU GPUs). The worker always falls
-back automatically to WASM (<code>q8</code>) if WebGPU is unavailable or fails its
-self-check.</p></dd>
-
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p><code>meaning_model_download()</code> returns the model folder, invisibly.
 <code>meaning_model_status()</code> returns a list with <code>ready</code> (<code>TRUE</code> when every
-required file is present), <code>webgpu</code> (<code>TRUE</code> when fp16 WebGPU weights are
-also present), <code>dir</code>, <code>files</code> (a data frame of files,
+required file is present), <code>dir</code>, <code>files</code> (a data frame of files,
 whether each is present and its size in bytes) and <code>size</code> (total bytes).
 <code>meaning_model_dir()</code> returns the folder path. <code>meaning_model_remove()</code>
 returns <code>TRUE</code>, invisibly, if the folder is gone.</p>
@@ -134,8 +122,7 @@ unsure, and it reads English only.</p>
 <p>To fetch the files from a mirror, set
 <code>options(worddiff.meaning_cdn = , worddiff.meaning_hub = )</code> to the base
 URLs that stand in for jsDelivr's Transformers.js folder and the model's
-Hugging Face folder (and optionally <code>worddiff.meaning_ort_cdn</code> for ONNX
-Runtime Web; when unset, it follows <code>worddiff.meaning_cdn</code>).</p>
+Hugging Face folder.</p>
     </div>
     <div class="section level2">
     <h2 id="licences">Licences<a class="anchor" aria-label="anchor" href="#licences"></a></h2>
