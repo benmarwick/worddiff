@@ -5,6 +5,21 @@ test_that("git_root finds the repository from a subdirectory", {
   expect_error(git_root(withr::local_tempdir()), "Not a git repository")
 })
 
+test_that("fix_git_path converts MSYS2 and Cygwin paths on Windows", {
+  expect_equal(fix_git_path("/cygdrive/d/temp/repo", os_type = "windows"), "D:/temp/repo")
+  expect_equal(fix_git_path("/cygdrive/c", os_type = "windows"), "C:/")
+  expect_equal(fix_git_path("/tmp/repo", os_type = "unix"), "/tmp/repo")
+  expect_equal(fix_git_path("/d/temp/repo\r", os_type = "unix"), "/d/temp/repo")
+  if (.Platform$OS.type == "windows") {
+    td <- normalizePath(tempdir(), winslash = "/", mustWork = TRUE)
+    if (grepl("^[A-Za-z]:/", td)) {
+      msys <- paste0("/", tolower(substr(td, 1L, 1L)), substr(td, 3L, nchar(td)))
+      expect_equal(fix_git_path(msys, os_type = "windows"), td)
+      expect_equal(fix_git_path(paste0(msys, "\r"), os_type = "windows"), td)
+    }
+  }
+})
+
 test_that("rel_path gives paths relative to the root", {
   expect_equal(rel_path("/a/b/c/d.qmd", "/a/b"), "c/d.qmd")
   expect_equal(rel_path("c/d.qmd", "/somewhere/else"), "c/d.qmd")

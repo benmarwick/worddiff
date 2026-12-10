@@ -56,7 +56,25 @@ git_lines <- function(args, repo = ".", allow_fail = FALSE) {
   x <- git_text(args, repo, allow_fail)
   if (is.null(x)) return(NULL)
   x <- strsplit(x, "\n", fixed = TRUE)[[1]]
+  x <- sub("\r$", "", x)
   x[nzchar(x)]
+}
+
+# Convert MSYS2 (/d/foo) or Cygwin (/cygdrive/d/foo) paths returned by Windows
+# git (e.g. Rtools/MSYS2 git on win-builder) into native Windows paths (D:/foo).
+fix_git_path <- function(p, os_type = .Platform$OS.type) {
+  p <- sub("\r$", "", p)
+  if (!identical(os_type, "windows")) return(p)
+  if (grepl("^/cygdrive/[A-Za-z](/|$)", p)) {
+    rest <- substr(p, 12L, nchar(p))
+    return(paste0(toupper(substr(p, 11L, 11L)), ":", if (nzchar(rest)) rest else "/"))
+  }
+  if (grepl("^/[A-Za-z](/|$)", p) && !dir.exists(p) && !file.exists(p)) {
+    rest <- substr(p, 3L, nchar(p))
+    cand <- paste0(toupper(substr(p, 2L, 2L)), ":", if (nzchar(rest)) rest else "/")
+    if (dir.exists(cand) || file.exists(cand)) return(cand)
+  }
+  p
 }
 
 #' Find the root of the git repository containing a path
@@ -68,7 +86,7 @@ git_root <- function(path = ".") {
     stop("Not a git repository: ", normalizePath(dir, mustWork = FALSE),
          ". Run usethis::use_git() to start one.", call. = FALSE)
   }
-  normalizePath(r[1], winslash = "/", mustWork = FALSE)
+  normalizePath(fix_git_path(r[1]), winslash = "/", mustWork = FALSE)
 }
 
 # Path of `file` relative to the repository root, with forward slashes.

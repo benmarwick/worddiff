@@ -66,7 +66,7 @@ git_rev <- function(ref, repo) {
 #' @export
 checkpoint <- function(message = "worddiff checkpoint", repo = ".") {
   root <- git_root(repo)
-  index <- tempfile("worddiff-index-")
+  index <- gsub("\\\\", "/", tempfile("worddiff-index-"))
   on.exit(unlink(index), add = TRUE)
   head <- git_rev("HEAD", root)
   now <- format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
@@ -104,7 +104,7 @@ checkpoint_files <- function(repo = ".") {
   need_checkpoint("CHECKPOINT", root)
   # Snapshot the working tree the same way, then compare the two trees, so
   # untracked files count and nothing real is touched.
-  index <- tempfile("worddiff-index-")
+  index <- gsub("\\\\", "/", tempfile("worddiff-index-"))
   on.exit(unlink(index), add = TRUE)
   env <- c(GIT_INDEX_FILE = index)
   git_with_env(c("read-tree", sha), root, env)
