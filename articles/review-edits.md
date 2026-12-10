@@ -25,7 +25,8 @@ checkpoint("before Claude copy-edit")
 captures every tracked and untracked (non-ignored) file under
 `refs/worddiff/checkpoint` without committing, staging or touching any
 file on disk. In RStudio you can also trigger **Addins \> Set a worddiff
-checkpoint**.
+checkpoint**; in Positron, use **Worddiff: Set Checkpoint** (or click
+the **Worddiff** status bar menu) from the companion extension.
 
 After the edits finish, inspect what changed:
 

@@ -50,12 +50,15 @@ and `.tex` diffs, `worddiff-quarto.js` computes a **prose-only word
 count and delta** shown in the status bar (`Prose: 103 → 112 (+9)`):
 
 - In Quarto and Markdown, it skips YAML front matter, fenced code
-  blocks, inline code spans, HTML comments, Quarto div fences (`:::`),
-  attribute blocks (`{#sec-id .unnumbered}`) and Markdown link URLs
-  (keeping the visible link text).
-- In LaTeX, it skips `%` comments, verbatim/code environments, preamble
-  and citation/label commands while counting prose words inside the text
-  and section titles.
+  blocks, inline code spans, display math blocks (`$$ ... $$`,
+  `\[...\]`, `\begin{equation}`/`align`), HTML comments, Quarto div
+  fences (`:::`), shortcodes (`{{< ... >}}`), attribute blocks
+  (`{#sec-id .unnumbered}`), footnote markers, link reference
+  definitions and Markdown link URLs (keeping the visible link text).
+- In LaTeX, it skips `%` comments, verbatim/code and display-math
+  environments, `\newcommand` / `\DeclareMathOperator` definitions,
+  preamble and citation/label commands while counting prose words inside
+  the text and section titles.
 
 ## Moved text and cosmetic noise
 
@@ -92,10 +95,11 @@ hint at *whether the claim changed*.
 ### Stage 1: Exact-word rules (always on)
 
 First, worddiff builds a **prose mask** that skips YAML front matter,
-code chunks, chunk options, HTML comments and commented-out R code.
-Prose lines are joined across hard wraps and split into sentences,
-paired across each changed block, and checked by deterministic rules
-for:
+code chunks, chunk options, display math blocks (`$$ ... $$`, `\[...\]`,
+`\begin{equation}`/`align`), LaTeX `verbatim` environments, HTML
+comments and commented-out R code. Prose lines are joined across hard
+wraps and split into sentences, paired across each changed block, and
+checked by deterministic rules for:
 
 - negation flips (`not`, `never`, `no`, `-n't`, ignoring idioms like
   *not only* and *no doubt*),
@@ -135,6 +139,7 @@ also download optional WebGPU weights:
 
 meaning_model_download(webgpu = TRUE)    # fp16 weights (Apple Silicon, RTX 20+)
 meaning_model_download(webgpu = "q4")    # q4 weights (all WebGPU GPUs)
+meaning_model_download(webgpu = "fp32")  # full-precision weights (all WebGPU GPUs)
 ```
 
 If WebGPU is unavailable or fails its self-check on a given machine, the

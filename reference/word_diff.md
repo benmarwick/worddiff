@@ -58,9 +58,18 @@ the most recent commit that changed the file instead. During a merge,
 the three-way view starts on the merge stages of a conflicted file.
 
 The viewer never stages, commits or checks out in git. When comparing
-the working tree on disk, each change offers *Keep* (mark reviewed) and
-*Undo* (revert that single change on disk, with one-click restore). The
-R console is busy while it is open; press Esc or *Done* to close it.
+the working tree on disk, each change offers *Keep* (`a`, mark reviewed)
+and *Undo* (`x`, revert that single change on disk, with one-click
+restore via `z`). A collapsible *Changed* bar (`Alt+Up`/`Alt+Down`)
+steps through all modified files, *Review* exports a Markdown or JSON
+audit record, and *Full screen* / *Pop out* expand the viewer when you
+want more room. For `.qmd`, `.Rmd`, `.md` and `.tex` manuscripts, the
+viewer also adds prose-only word counts, a clickable section *Outline*
+(`o`), and filterable *Risks* flags (`r`/`R`, including rendered
+equation and inline figure previews); changed image files open in a
+visual *Side by side* / *Swipe* diff, and `.docx` files are converted on
+the fly when `pandoc` is installed. The R console is busy while it is
+open; press Esc or *Done* to close it.
 
 ## Examples
 

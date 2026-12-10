@@ -97,10 +97,12 @@ your own. It takes about ten minutes.</p>
 <h2 id="before-you-start">Before you start<a class="anchor" aria-label="anchor" href="#before-you-start"></a>
 </h2>
 <p>You need git. In RStudio you can use the addin; in Positron (where
-<code><a href="../reference/word_diff.html">word_diff()</a></code> opens automatically in the Viewer pane), call
-<code><a href="../reference/word_diff.html">word_diff()</a></code> from the console or bind it to a keyboard
-shortcut in Positron’s <code>keybindings.json</code>. Check that R can
-find git:</p>
+<code><a href="../reference/word_diff.html">word_diff()</a></code> opens automatically in the Viewer pane),
+install the <code>worddiff-positron</code> companion extension (which
+adds an editor-toolbar button, <code>Ctrl+Alt+D</code> /
+<code>Cmd+Alt+D</code> shortcut and status bar checkpoint menu) or call
+<code><a href="../reference/word_diff.html">word_diff()</a></code> from the console. Check that R can find
+git:</p>
 <div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Sys.which.html" class="external-link">Sys.which</a></span><span class="op">(</span><span class="st">"git"</span><span class="op">)</span></span></code></pre></div>
 <p>If the result is empty, install git from <a href="https://git-scm.com/" class="external-link uri">https://git-scm.com/</a> and
@@ -158,7 +160,7 @@ and <code>HEAD~1</code> is the one before it:</p>
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/diff_refs.html">diff_refs</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="va">repo</span>, <span class="st">"chapter.qmd"</span><span class="op">)</span>, base <span class="op">=</span> <span class="st">"HEAD~1"</span>, compare <span class="op">=</span> <span class="st">"HEAD"</span>,</span>
 <span>          height <span class="op">=</span> <span class="fl">300</span><span class="op">)</span></span></code></pre></div>
 <div id="htmlwidget-e5c8c404fe174e4c81bd" style="width:100%;height:300px;" class="worddiff html-widget"></div>
-<script type="application/json" data-for="htmlwidget-e5c8c404fe174e4c81bd">{"x":{"mode":"two","filename":"chapter.qmd","lang":"quarto","panes":[{"text":"We sampled 40 sites in 2019.\n\nDensity declines with elevation.\n","label":"HEAD~1","sublabel":"b85caeb · 10 Dec · First draft","ref":"HEAD~1","path":"chapter.qmd","editable":false},{"text":"We sampled 42 sites in 2019 and 2020.\n\nDensity declines with elevation and slope.\n","label":"HEAD","sublabel":"3f0061c · 10 Dec · Add 2020 season","ref":"HEAD","path":"chapter.qmd","editable":false}],"history":null,"options":{"view":null,"wrap":null,"ignoreWhitespace":false,"theme":"auto","toolbar":true,"meaning":true}},"evals":[],"jsHooks":[]}</script><p><code>base</code> is shown on the left and <code>compare</code> on
+<script type="application/json" data-for="htmlwidget-e5c8c404fe174e4c81bd">{"x":{"mode":"two","filename":"chapter.qmd","lang":"quarto","panes":[{"text":"We sampled 40 sites in 2019.\n\nDensity declines with elevation.\n","label":"HEAD~1","sublabel":"0dcdda0 · 10 Dec · First draft","ref":"HEAD~1","path":"chapter.qmd","editable":false},{"text":"We sampled 42 sites in 2019 and 2020.\n\nDensity declines with elevation and slope.\n","label":"HEAD","sublabel":"3084230 · 10 Dec · Add 2020 season","ref":"HEAD","path":"chapter.qmd","editable":false}],"history":null,"options":{"view":null,"wrap":null,"ignoreWhitespace":false,"theme":"auto","toolbar":true,"meaning":true}},"evals":[],"jsHooks":[]}</script><p><code>base</code> is shown on the left and <code>compare</code> on
 the right. Each can be a commit, a branch or a tag, or
 <code>"WORKTREE"</code> for the file as it is on disk now, which is the
 default for <code>compare</code>.</p>
@@ -173,11 +175,11 @@ is in a git repository, then choose <strong>Addins &gt; Word diff
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/word_diff.html">word_diff</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
 <p>In RStudio the viewer opens in a large dialog; in Positron it opens
 in the Viewer pane (use <strong>Full screen</strong> or <strong>Pop
-out</strong> whenever you want more room). Positron users can also bind
-<code><a href="../reference/word_diff.html">worddiff::word_diff()</a></code> to a key in
-<code>keybindings.json</code> via
-<code>workbench.action.executeCode.console</code> (see <em>Refs, views
-and keys</em>).</p>
+out</strong> whenever you want more room). Positron users can launch it
+in one click with the <code>worddiff-positron</code> companion extension
+(<code>Ctrl+Alt+D</code> / <code>Cmd+Alt+D</code>), or bind
+<code><a href="../reference/word_diff.html">worddiff::word_diff()</a></code> in <code>keybindings.json</code> (see
+<em>Refs, views and keys</em>).</p>
 <div class="float">
 <img src="figures/viewer.png" style="width:100.0%" alt="The worddiff viewer comparing a Quarto chapter’s commit from 9 November with the working tree. A history strip runs across the top with markers B and C. In the two panes below, a changed sentence about sampled sites is tinted, and the added words “stratified by elevation band” are highlighted in green."><div class="figcaption">The worddiff viewer comparing a Quarto chapter’s
 commit from 9 November with the working tree. A history strip runs
@@ -225,7 +227,8 @@ updated figures, and broken footnotes, callouts or shortcodes.</li>
 <p>Changed figure files (<code>.png</code>, <code>.jpg</code>,
 <code>.jpeg</code>, <code>.gif</code>, <code>.webp</code>,
 <code>.svg</code>) open in a <strong>Side by side</strong> or
-<strong>Swipe</strong> visual diff.</p>
+<strong>Swipe</strong> visual diff, and <code>.docx</code> Word drafts
+are converted on the fly when <code>pandoc</code> is installed.</p>
 </div>
 <div class="section level2">
 <h2 id="read-a-change-three-ways">Read a change three ways<a class="anchor" aria-label="anchor" href="#read-a-change-three-ways"></a>
@@ -258,10 +261,11 @@ beside the line:</p>
 <span><span class="va">edited</span> <span class="op">&lt;-</span> <span class="st">"Rent caps reduced turnover, and the effect is small (p &lt; .05)."</span></span>
 <span><span class="fu"><a href="../reference/diff_texts.html">diff_texts</a></span><span class="op">(</span><span class="va">draft</span>, <span class="va">edited</span>, filename <span class="op">=</span> <span class="st">"chapter.qmd"</span>, height <span class="op">=</span> <span class="fl">200</span><span class="op">)</span></span></code></pre></div>
 <div id="htmlwidget-febe03efa1a2d8d52a86" style="width:100%;height:200px;" class="worddiff html-widget"></div>
-<script type="application/json" data-for="htmlwidget-febe03efa1a2d8d52a86">{"x":{"mode":"two","filename":"chapter.qmd","lang":"quarto","panes":[{"text":"Rent caps did not reduce turnover, and the effect may be small (p > .05).","label":"Old","sublabel":""},{"text":"Rent caps reduced turnover, and the effect is small (p < .05).","label":"New","sublabel":""}],"history":null,"options":{"view":null,"wrap":null,"ignoreWhitespace":false,"theme":"auto","toolbar":true,"meaning":true}},"evals":[],"jsHooks":[]}</script><p>Click the badge to see why: the negation went, the hedge “may” went,
-and the comparison sign turned round. Press <code>m</code> and
-<code>M</code> to step through every badge. This helps most when you
-check edits made by someone else, including an AI assistant.</p>
+<script type="application/json" data-for="htmlwidget-febe03efa1a2d8d52a86">{"x":{"mode":"two","filename":"chapter.qmd","lang":"quarto","panes":[{"text":"Rent caps did not reduce turnover, and the effect may be small (p > .05).","label":"Old","sublabel":""},{"text":"Rent caps reduced turnover, and the effect is small (p < .05).","label":"New","sublabel":""}],"history":null,"options":{"view":null,"wrap":null,"ignoreWhitespace":false,"theme":"auto","toolbar":true,"meaning":true}},"evals":[],"jsHooks":[]}</script><p>Click the badge—or click directly on the highlighted words—to see
+why: the negation went, the hedge “may” went, and the comparison sign
+turned round. Press <code>m</code> and <code>M</code> to step through
+every badge. This helps most when you check edits made by someone else,
+including an AI assistant.</p>
 <p>These checks are rules that look for exact words, so they also work
 in this document and in saved HTML files. In the viewer that
 <code><a href="../reference/word_diff.html">word_diff()</a></code> opens, you can add a small model that reads

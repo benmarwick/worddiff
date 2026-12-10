@@ -64,7 +64,7 @@ viewer with **Full screen** and **Pop out**.
 
 In Positron (which has no Addins menu), install the companion extension
 from
-[`positron-extension/`](https://benmarwick.github.io/worddiff/positron-extension/)
+[`positron-extension/`](https://github.com/benmarwick/worddiff/tree/main/positron-extension)
 (or download the `.vsix` from the [GitHub
 Releases](https://github.com/benmarwick/worddiff/releases) page and run
 `positron --install-extension worddiff-positron-0.1.0.vsix`). It adds an
@@ -202,15 +202,17 @@ editor. Hover over removed text to copy it, or restore it at the cursor.
 
 ## How it works
 
-R reads file versions from git (`git log --follow`, `git cat-file`) and
-sends the texts to the browser. A small JavaScript engine in the package
-does the rest: a Myers line diff, pairing of rewritten lines by
-similarity, a word diff inside each pair, three-way alignment against
-the common ancestor, sentence-level meaning rules, Quarto/LaTeX risk
-checks, prose word counts, section outline, math rendering, and syntax
-colouring. There are no third-party JavaScript dependencies and no build
-step. The optional meaning model is downloaded separately, served to the
-viewer from your user cache folder, and run in a background worker.
+R reads file versions from git (`git log --follow`, `git cat-file`),
+embeds changed images as base64 data URIs (and converts `.docx` drafts
+via `pandoc` when installed), and sends the payload to the browser. A
+small JavaScript engine in the package does the rest: a Myers line diff,
+pairing of rewritten lines by similarity, a word diff inside each pair,
+three-way alignment against the common ancestor, sentence-level meaning
+rules, Quarto/LaTeX risk checks, prose word counts, section outline,
+math rendering, and syntax colouring. There are no third-party
+JavaScript dependencies and no build step. The optional meaning model is
+downloaded separately, served to the viewer from your user cache folder,
+and run in a background worker.
 
 ## Licence
 

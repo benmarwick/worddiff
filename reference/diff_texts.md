@@ -38,7 +38,8 @@ diff_texts(
 - filename:
 
   Used to choose syntax colouring (`.R`, `.qmd`, `.Rmd`, `.md`, `.yml`,
-  `.bib`, `.tex`).
+  `.bib`, `.tex`) and to enable document helpers (prose word counts,
+  section outline, meaning rules and Quarto/LaTeX risk flags).
 
 - labels:
 

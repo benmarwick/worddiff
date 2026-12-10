@@ -4,12 +4,14 @@ negation added or dropped, an opposite word, a reversed comparison sign,
 a hedge removed or added, an association turned into a cause, a wider or
 narrower quantifier, or a changed number. These rules always run, need
 nothing installed, and also work in saved HTML files and knitted
-documents. Press m and M in the viewer to step through the checks."><meta property="og:description" content="The viewer flags changed sentences whose meaning may have moved: a
+documents. Click a badge or the highlighted words (or press m and M) to
+step through the checks."><meta property="og:description" content="The viewer flags changed sentences whose meaning may have moved: a
 negation added or dropped, an opposite word, a reversed comparison sign,
 a hedge removed or added, an association turned into a cause, a wider or
 narrower quantifier, or a changed number. These rules always run, need
 nothing installed, and also work in saved HTML files and knitted
-documents. Press m and M in the viewer to step through the checks."></head><body>
+documents. Click a badge or the highlighted words (or press m and M) to
+step through the checks."></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
 
@@ -71,7 +73,8 @@ negation added or dropped, an opposite word, a reversed comparison sign,
 a hedge removed or added, an association turned into a cause, a wider or
 narrower quantifier, or a changed number. These rules always run, need
 nothing installed, and also work in saved HTML files and knitted
-documents. Press <code>m</code> and <code>M</code> in the viewer to step through the checks.</p>
+documents. Click a badge or the highlighted words (or press <code>m</code> and <code>M</code>) to
+step through the checks.</p>
     </div>
 
     <div class="section level2">
@@ -112,9 +115,11 @@ self-check.</p></dd>
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p><code>meaning_model_download()</code> returns the model folder, invisibly.
 <code>meaning_model_status()</code> returns a list with <code>ready</code> (<code>TRUE</code> when every
-required file is present), <code>webgpu</code> (<code>TRUE</code> when fp16 WebGPU weights are
-also present), <code>dir</code>, <code>files</code> (a data frame of files,
-whether each is present and its size in bytes) and <code>size</code> (total bytes).
+required file is present), <code>webgpu</code> (<code>TRUE</code> when any WebGPU weights are
+also present), <code>webgpu_dtypes</code> (character vector of installed WebGPU
+weight precisions, e.g. <code>"fp16"</code>, <code>"q4"</code>, <code>"fp32"</code>), <code>dir</code>, <code>files</code> (a
+data frame of files, whether each is present and its size in bytes) and
+<code>size</code> (total bytes).
 <code>meaning_model_dir()</code> returns the folder path. <code>meaning_model_remove()</code>
 returns <code>TRUE</code>, invisibly, if the folder is gone.</p>
     </div>
@@ -123,9 +128,10 @@ returns <code>TRUE</code>, invisibly, if the folder is gone.</p>
     <p>An optional small entailment model, nli-deberta-v3-xsmall, can read each
 changed pair of sentences in both directions and catch rewordings the
 rules miss. It runs inside the <code><a href="word_diff.html">word_diff()</a></code> viewer, on your computer,
-with Transformers.js; your text is never sent anywhere. The model is not
+with Transformers.js v4 (WASM by default, with optional WebGPU acceleration);
+your text is never sent anywhere. The model is not
 part of the package: <code>meaning_model_download()</code> fetches it once (about
-120 MB, from Hugging Face and jsDelivr) into <code>meaning_model_dir()</code>.
+125 MB, from Hugging Face and jsDelivr) into <code>meaning_model_dir()</code>.
 Nothing is downloaded unless you call it or press <em>Download</em> in the
 viewer's meaning panel.</p>
 <p>Both stages give hints to check, not verdicts. The rules see exact words

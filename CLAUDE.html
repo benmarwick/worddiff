@@ -66,11 +66,11 @@
 <li>
 <code>R/edit.R</code>: safe working-tree edits (<code>apply_hunk_revert()</code>, <code>restore_file_snapshot()</code>) for per-change <em>Undo</em> and <em>Undo revert</em> in the gadget, preserving CRLF/LF and trailing newlines, guarding against stale disk changes and path traversal.</li>
 <li>
-<code>R/risk.R</code>: bibliography discovery (<code>bib_keys_for_file()</code>), BibTeX key extraction (<code>extract_bib_keys()</code>) from YAML front matter, <code>_quarto.yml</code>, LaTeX <code>\bibliography{}</code> / <code>\addbibresource{}</code>, or repository <code>.bib</code> files, and local figure asset existence checking (<code>doc_assets_for_file()</code>).</li>
+<code>R/risk.R</code>: bibliography discovery (<code>bib_keys_for_file()</code>), BibTeX key extraction (<code>extract_bib_keys()</code>) from YAML front matter, <code>_quarto.yml</code>, LaTeX <code>\bibliography{}</code> / <code>\addbibresource{}</code>, or repository <code>.bib</code> files, and local figure asset existence &amp; inline preview collection (<code>doc_assets_for_file()</code>).</li>
 <li>
 <code>R/review.R</code>: session review progress (<code>file_is_reviewed()</code>, <code>build_review_record()</code>) and Markdown/JSON audit record exporters (<code>format_review_markdown()</code>, <code>write_review_record()</code>).</li>
 <li>
-<code>R/payload.R</code>: builds the JSON the viewer reads (<code>make_payload()</code>), including base64 data-URI encoding for changed image files (<code>png</code>, <code>jpg</code>, <code>jpeg</code>, <code>gif</code>, <code>webp</code>, <code>svg</code>).</li>
+<code>R/payload.R</code>: builds the JSON the viewer reads (<code>make_payload()</code>), including base64 data-URI encoding for changed image files (<code>png</code>, <code>jpg</code>, <code>jpeg</code>, <code>gif</code>, <code>webp</code>, <code>svg</code>) and optional <code>.docx</code> conversion via <code>pandoc</code> in <code><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir()</a></code>.</li>
 <li>
 <code>R/widget.R</code>: <code><a href="reference/diff_texts.html">diff_texts()</a></code>, <code><a href="reference/diff_refs.html">diff_refs()</a></code>, <code><a href="reference/diff_save.html">diff_save()</a></code>, Shiny bindings.</li>
 <li>
@@ -90,7 +90,7 @@
 <li>
 <code>worddiff-quarto.js</code>: prose-only word counting, clickable section outline mapping, and zero-dependency LaTeX math HTML renderer.</li>
 <li>
-<code>worddiff-view.js</code>: rendering, toolbar, keys, badges, panels, section outline strip, rendered math preview modal, and visual image diff (side-by-side &amp; swipe).</li>
+<code>worddiff-view.js</code>: rendering, toolbar, keys, badges, panels (with Risks <code>All</code>/<code>High only</code> filter), section outline strip, rendered math preview modal, inline figure comparison modal, and visual image diff (side-by-side &amp; swipe).</li>
 <li>
 <code>worddiff.css</code>: themes.</li>
 </ul></li>
@@ -115,13 +115,13 @@
 <li>Transformers.js v4.3.2 + WebGPU: upgraded <code>R/meaning.R</code> and <code>worddiff-meaning.js</code> to <code>@huggingface/transformers@4.3.2</code> and <code>onnxruntime-web@1.31.0-dev.20260914-8d85527a0</code> (<code>.asyncify</code>), with local <code>remoteHost</code> routing + <code>env.fetch</code> allowlist locked to <code>worddiff-meaning/</code>. Verified live in Chromium on NVIDIA Pascal (<code>fp16: false</code>): <code>q4</code> ran on <code>device: "webgpu"</code>, passed self-check and scored all 4 pairs accurately (<code>Model on: read 4 sentence pairs here (WebGPU).</code>), while <code>fp16</code>-only and GPU-disabled runs fell back cleanly to WASM (<code>q8</code>).</li>
 <li>The real meaning model: <code><a href="reference/meaning-model.html">meaning_model_download()</a></code> fetched 118 MB. In <code>word_diff(viewer = "browser")</code>, driven by headless Chrome, the worker loaded in about 6 s, passed its self-check and scored every changed sentence pair with sensible probabilities (negation gives contradiction, paraphrase gives entailment both ways, a dropped booster gives one-way entailment). No JS exceptions or console messages.</li>
 <li>RStudio 2026.11.0 dialog viewer (Electron 44, Chrome 152), driven over CDP (<code>rstudio.exe --remote-debugging-port=9333</code>; the dialog is an iframe in the main page): the model loaded and passed its self-check both from disk and straight after <em>Download the model</em> in the panel. The dialog is served directly from <code>127.0.0.1:&lt;port&gt;</code> (no proxy); <code>crossOriginIsolated</code> is false, so one thread. A one-off stick on “Loading” is fixed (Ben confirmed); the panel names the loading stage (worker, library, tokenizer, model, check).</li>
-<li>Positron 2026.11.1 build 4 (Code OSS 1.138.0, Chrome 148), driven over CDP (<code>Positron.exe --remote-debugging-port=9334</code>): <code>word_diff(..., base = "CHECKPOINT")</code> opened automatically in the Viewer pane (<code>http://127.0.0.1:&lt;port&gt;/?_positronRender=0</code>, <code>crossOriginIsolated</code> is false, so one thread). The real meaning model loaded in about 6.5 s, passed its self-check and scored all 4 changed sentence pairs accurately (negation flip, paraphrase, dropped booster, changed number), with no page errors. Fixed a transient Windows <code>Permission denied</code> read in <code>git_raw()</code> and button label wrapping in narrow panes spotted during the Positron run.</li>
+<li>Positron 2026.11.1 build 4 (Code OSS 1.138.0, Chrome 148), driven over CDP (<code>Positron.exe --remote-debugging-port=9334</code>): <code>word_diff(..., base = "CHECKPOINT")</code> opened automatically in the Viewer pane (<code>http://127.0.0.1:&lt;port&gt;/?_positronRender=0</code>, <code>crossOriginIsolated</code> is false, so one thread). The real meaning model loaded in about 6.5 s, passed its self-check and scored all 4 changed sentence pairs accurately (negation flip, paraphrase, dropped booster, changed number), with no page errors. Fixed a transient Windows <code>Permission denied</code> read in <code>git_raw()</code> and button label wrapping in narrow panes spotted during the Positron run. Also verified the companion extension (<code>benmarwick.worddiff-positron</code>) live over CDP: status bar item and editor title <strong>Diff Active File (<code>Ctrl+Alt+D</code>)</strong> button appeared on <code>paper.qmd</code> and launched <code><a href="reference/word_diff.html">worddiff::word_diff()</a></code> into the Viewer pane on click.</li>
 </ul></div>
 <div class="section level2">
 <h2 id="decisions-already-made">Decisions already made<a class="anchor" aria-label="anchor" href="#decisions-already-made"></a></h2>
 <ul><li>Default comparison: the last commit that touched the file against the working tree. With no uncommitted changes, the two latest commits. With unsaved edits, <code>EDITOR</code>.</li>
 <li>Three-way view ships now, with conflict detection; it uses merge stages during a conflict, otherwise the upstream or another branch against the merge base.</li>
-<li>File types: <code>.qmd</code>, <code>.Rmd</code>, <code>.md</code>, <code>.R</code>, <code>.yml</code>, <code>.bib</code>, <code>.tex</code>, plain text.</li>
+<li>File types: <code>.qmd</code>, <code>.Rmd</code>, <code>.md</code>, <code>.R</code>, <code>.yml</code>, <code>.bib</code>, <code>.tex</code>, plain text, plus visual diffs for image files (<code>.png</code>, <code>.jpg</code>, <code>.jpeg</code>, <code>.gif</code>, <code>.webp</code>, <code>.svg</code>) and optional <code>.docx</code> diffs via <code>pandoc</code>.</li>
 <li>Meaning checks have two stages:
 <ul><li>Rules always run, including in saved HTML and knitted documents. They cover negation, opposite words, comparison signs, hedges and boosters, association against cause, quantifiers and numbers.</li>
 <li>The model (nli-deberta-v3-xsmall) runs in a Web Worker in the gadget only, reads each changed sentence pair both ways, and gives one of: same, stronger, weaker, flipped, changed.</li>
@@ -138,10 +138,10 @@
 <li>Plain, concrete wording in UI text and docs.</li>
 </ul></div>
 <div class="section level2">
-<h2 id="ideas-not-started">Ideas not started<a class="anchor" aria-label="anchor" href="#ideas-not-started"></a></h2>
-<ul><li>Reviewing AI edits (all planned items completed: checkpoint, changed-files list in the gadget, badges on AI-made commits, keep/undo per change, citation/cross-ref/code-chunk risk flags, moved-text &amp; cosmetic filtering, and review progress with exportable Markdown/JSON audit records).</li>
-<li>pkgdown site built (<code>_pkgdown.yml</code>, <code>.github/workflows/pkgdown.yaml</code>, and five Diataxis articles: <code>vignettes/worddiff.Rmd</code> plus four in <code>vignettes/articles/</code>).</li>
-<li>WebGPU and Transformers.js v4 (<code>4.3.2</code>) completed and verified.</li>
+<h2 id="completed-milestones-v010">Completed milestones (v0.1.0)<a class="anchor" aria-label="anchor" href="#completed-milestones-v010"></a></h2>
+<ul><li>AI-edit review workflow: checkpoint, changed-files bar (<code>Alt+Up</code>/<code>Alt+Down</code>), AI-commit badges, per-change Keep/Undo/Undo revert, moved-text &amp; Hide cosmetic filtering, and review progress with Markdown/JSON audit export.</li>
+<li>Quarto &amp; academic diff suite: prose-only word count, clickable section outline, 11-kind risk engine (citations, cross-refs, code chunks, inline code guard, YAML policy, math with rendered preview, pipe tables, figures with missing-file check &amp; inline preview modal, footnotes, callouts, shortcodes), Risks <code>All</code>/<code>High only</code> filter, visual Side-by-side/Swipe image diffs, optional <code>.docx</code> pandoc diffs, and 2,000-line performance hardening.</li>
+<li>Transformers.js v4.3.2 with optional WebGPU (<code>fp16</code>/<code>q4</code>/<code>fp32</code>) + WASM fallback, pkgdown site live on GitHub Pages, <code>v0.1.0</code> GitHub Release, and Positron companion extension (<code>positron-extension/</code>).</li>
 </ul></div>
 </div>
 

@@ -143,7 +143,13 @@ remembers the viewer's last choice.</p></dd>
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
     <p>Refs can be commits, branches or tags, or <code>"WORKTREE"</code> (the file on
 disk), <code>"INDEX"</code> (staged), <code>"CHECKPOINT"</code> (the snapshot taken by
-<code><a href="checkpoint.html">checkpoint()</a></code>), or <code>":1"</code>, <code>":2"</code>, <code>":3"</code> (merge stages).</p>
+<code><a href="checkpoint.html">checkpoint()</a></code>), or <code>":1"</code>, <code>":2"</code>, <code>":3"</code> (merge stages). For <code>.qmd</code>,
+<code>.Rmd</code>, <code>.md</code> and <code>.tex</code> files, <code>diff_refs()</code> also discovers repository
+<code>.bib</code> files and local figure assets for citation, cross-reference and
+figure risk checks (including inline image previews). Changed image files
+(<code>.png</code>, <code>.jpg</code>, <code>.jpeg</code>, <code>.gif</code>, <code>.webp</code>, <code>.svg</code>) render in a visual
+<em>Side by side</em> / <em>Swipe</em> diff, and <code>.docx</code> files are converted via <code>pandoc</code>
+when available.</p>
     </div>
 
     <div class="section level2">

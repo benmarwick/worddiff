@@ -87,7 +87,13 @@ An htmlwidget.
 Refs can be commits, branches or tags, or `"WORKTREE"` (the file on
 disk), `"INDEX"` (staged), `"CHECKPOINT"` (the snapshot taken by
 [`checkpoint()`](https://benmarwick.github.io/worddiff/reference/checkpoint.md)),
-or `":1"`, `":2"`, `":3"` (merge stages).
+or `":1"`, `":2"`, `":3"` (merge stages). For `.qmd`, `.Rmd`, `.md` and
+`.tex` files, `diff_refs()` also discovers repository `.bib` files and
+local figure assets for citation, cross-reference and figure risk checks
+(including inline image previews). Changed image files (`.png`, `.jpg`,
+`.jpeg`, `.gif`, `.webp`, `.svg`) render in a visual *Side by side* /
+*Swipe* diff, and `.docx` files are converted via `pandoc` when
+available.
 
 ## Examples
 

@@ -1,9 +1,13 @@
 # Save a diff as one self-contained HTML file
 
 The file opens in any browser without R, so it can be emailed to a
-supervisor or co-author. Keyboard navigation, view switching, copying
-and the meaning-check rules all work offline; the optional meaning model
-does not travel with the file.
+supervisor or co-author. Keyboard navigation, view switching, copying,
+moved-text links, *Hide cosmetic*, meaning-check rules, prose-only word
+counts, section outline, rendered math previews, risk flags (with `.bib`
+keys and figure previews captured at build time) and visual image diffs
+all work offline; the optional local meaning model runs only inside
+[`word_diff()`](https://benmarwick.github.io/worddiff/reference/word_diff.md)
+and does not travel with the file.
 
 ## Usage
 

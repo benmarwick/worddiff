@@ -138,13 +138,17 @@ and delta</strong> shown in the status bar
 (<code>Prose: 103 → 112 (+9)</code>):</p>
 <ul>
 <li>In Quarto and Markdown, it skips YAML front matter, fenced code
-blocks, inline code spans, HTML comments, Quarto div fences
-(<code>:::</code>), attribute blocks
-(<code>{#sec-id .unnumbered}</code>) and Markdown link URLs (keeping the
-visible link text).</li>
-<li>In LaTeX, it skips <code>%</code> comments, verbatim/code
-environments, preamble and citation/label commands while counting prose
-words inside the text and section titles.</li>
+blocks, inline code spans, display math blocks (<code>$$ ... $$</code>,
+<code>\[...\]</code>, <code>\begin{equation}</code>/<code>align</code>),
+HTML comments, Quarto div fences (<code>:::</code>), shortcodes
+(<code>{{&lt; ... &gt;}}</code>), attribute blocks
+(<code>{#sec-id .unnumbered}</code>), footnote markers, link reference
+definitions and Markdown link URLs (keeping the visible link text).</li>
+<li>In LaTeX, it skips <code>%</code> comments, verbatim/code and
+display-math environments, <code>\newcommand</code> /
+<code>\DeclareMathOperator</code> definitions, preamble and
+citation/label commands while counting prose words inside the text and
+section titles.</li>
 </ul>
 </div>
 <div class="section level2">
@@ -192,10 +196,13 @@ checks hint at <em>whether the claim changed</em>.</p>
 <h3 id="stage-1-exact-word-rules-always-on">Stage 1: Exact-word rules (always on)<a class="anchor" aria-label="anchor" href="#stage-1-exact-word-rules-always-on"></a>
 </h3>
 <p>First, worddiff builds a <strong>prose mask</strong> that skips YAML
-front matter, code chunks, chunk options, HTML comments and
-commented-out R code. Prose lines are joined across hard wraps and split
-into sentences, paired across each changed block, and checked by
-deterministic rules for:</p>
+front matter, code chunks, chunk options, display math blocks
+(<code>$$ ... $$</code>, <code>\[...\]</code>,
+<code>\begin{equation}</code>/<code>align</code>), LaTeX
+<code>verbatim</code> environments, HTML comments and commented-out R
+code. Prose lines are joined across hard wraps and split into sentences,
+paired across each changed block, and checked by deterministic rules
+for:</p>
 <ul>
 <li>negation flips (<code>not</code>, <code>never</code>,
 <code>no</code>, <code>-n't</code>, ignoring idioms like <em>not
@@ -236,7 +243,8 @@ ever leaves your computer</strong>. On machines with a WebGPU-capable
 browser and GPU, you can also download optional WebGPU weights:</p>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/meaning-model.html">meaning_model_download</a></span><span class="op">(</span>webgpu <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span>    <span class="co"># fp16 weights (Apple Silicon, RTX 20+)</span></span>
-<span><span class="fu"><a href="../reference/meaning-model.html">meaning_model_download</a></span><span class="op">(</span>webgpu <span class="op">=</span> <span class="st">"q4"</span><span class="op">)</span>    <span class="co"># q4 weights (all WebGPU GPUs)</span></span></code></pre></div>
+<span><span class="fu"><a href="../reference/meaning-model.html">meaning_model_download</a></span><span class="op">(</span>webgpu <span class="op">=</span> <span class="st">"q4"</span><span class="op">)</span>    <span class="co"># q4 weights (all WebGPU GPUs)</span></span>
+<span><span class="fu"><a href="../reference/meaning-model.html">meaning_model_download</a></span><span class="op">(</span>webgpu <span class="op">=</span> <span class="st">"fp32"</span><span class="op">)</span>  <span class="co"># full-precision weights (all WebGPU GPUs)</span></span></code></pre></div>
 <p>If WebGPU is unavailable or fails its self-check on a given machine,
 the worker falls back automatically to the local WASM (<code>q8</code>)
 weights. For every changed sentence pair

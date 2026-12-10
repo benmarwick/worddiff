@@ -18,10 +18,11 @@ your own. It takes about ten minutes.
 
 You need git. In RStudio you can use the addin; in Positron (where
 [`word_diff()`](https://benmarwick.github.io/worddiff/reference/word_diff.md)
-opens automatically in the Viewer pane), call
+opens automatically in the Viewer pane), install the `worddiff-positron`
+companion extension (which adds an editor-toolbar button, `Ctrl+Alt+D` /
+`Cmd+Alt+D` shortcut and status bar checkpoint menu) or call
 [`word_diff()`](https://benmarwick.github.io/worddiff/reference/word_diff.md)
-from the console or bind it to a keyboard shortcut in Positron’s
-`keybindings.json`. Check that R can find git:
+from the console. Check that R can find git:
 
 ``` r
 
@@ -110,10 +111,11 @@ word_diff()
 
 In RStudio the viewer opens in a large dialog; in Positron it opens in
 the Viewer pane (use **Full screen** or **Pop out** whenever you want
-more room). Positron users can also bind
+more room). Positron users can launch it in one click with the
+`worddiff-positron` companion extension (`Ctrl+Alt+D` / `Cmd+Alt+D`), or
+bind
 [`worddiff::word_diff()`](https://benmarwick.github.io/worddiff/reference/word_diff.md)
-to a key in `keybindings.json` via
-`workbench.action.executeCode.console` (see *Refs, views and keys*).
+in `keybindings.json` (see *Refs, views and keys*).
 
 ![The worddiff viewer comparing a Quarto chapter’s commit from 9
 November with the working tree. A history strip runs across the top with
@@ -158,7 +160,8 @@ adds three document-aware aids automatically:
   or updated figures, and broken footnotes, callouts or shortcodes.
 
 Changed figure files (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`)
-open in a **Side by side** or **Swipe** visual diff.
+open in a **Side by side** or **Swipe** visual diff, and `.docx` Word
+drafts are converted on the fly when `pandoc` is installed.
 
 ## Read a change three ways
 
@@ -191,10 +194,10 @@ edited <- "Rent caps reduced turnover, and the effect is small (p < .05)."
 diff_texts(draft, edited, filename = "chapter.qmd", height = 200)
 ```
 
-Click the badge to see why: the negation went, the hedge “may” went, and
-the comparison sign turned round. Press `m` and `M` to step through
-every badge. This helps most when you check edits made by someone else,
-including an AI assistant.
+Click the badge—or click directly on the highlighted words—to see why:
+the negation went, the hedge “may” went, and the comparison sign turned
+round. Press `m` and `M` to step through every badge. This helps most
+when you check edits made by someone else, including an AI assistant.
 
 These checks are rules that look for exact words, so they also work in
 this document and in saved HTML files. In the viewer that

@@ -6,11 +6,15 @@ on the active file. `word_diff_three_way_addin()` opens it in the
 three-way view. `checkpoint_addin()` runs
 [`checkpoint()`](https://benmarwick.github.io/worddiff/reference/checkpoint.md)
 on the active file's repository. Bind any of them to a key with *Tools
-\> Modify Keyboard Shortcuts*. Positron has no Addins menu; call
+\> Modify Keyboard Shortcuts*. Positron has no Addins menu; install the
+companion extension (`worddiff-positron`, available from GitHub
+Releases) for an editor-toolbar button, `Ctrl+Alt+D` / `Cmd+Alt+D`
+shortcut, Command Palette commands and a live checkpoint status bar, or
+call
 [`word_diff()`](https://benmarwick.github.io/worddiff/reference/word_diff.md)
-or
+/
 [`checkpoint()`](https://benmarwick.github.io/worddiff/reference/checkpoint.md)
-from the console there.
+from the console.
 
 ## Usage
 
