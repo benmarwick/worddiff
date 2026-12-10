@@ -56,9 +56,15 @@ formatting-only edits with **Hide cosmetic** (`f`), track progress and export a
 Markdown or JSON audit record from **Review**, or expand the viewer with
 **Full screen** and **Pop out**.
 
-In Positron (which has no Addins menu), run `word_diff()` from the console—or
-bind it to a keyboard shortcut in Positron's `keybindings.json` (**Preferences:
-Open Keyboard Shortcuts (JSON)**):
+In Positron (which has no Addins menu), install the companion extension from
+[`positron-extension/`](positron-extension/) (or download the `.vsix` from the
+[GitHub Releases](https://github.com/benmarwick/worddiff/releases) page and run
+`positron --install-extension worddiff-positron-0.1.0.vsix`). It adds an
+editor-toolbar **Diff Active File** button, `Ctrl+Alt+D` / `Cmd+Alt+D`
+shortcut, Command Palette & right-click actions (diff, diff against checkpoint,
+three-way diff, set/remove checkpoint, export HTML), and a live checkpoint
+indicator in the status bar. Without the extension, run `word_diff()` from the
+console or bind it in `keybindings.json`:
 
 ```json
 {

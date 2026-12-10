@@ -6,3 +6,4 @@ docs
 .Rhistory
 .RData
 .Ruserdata
+positron-extension/*.vsix

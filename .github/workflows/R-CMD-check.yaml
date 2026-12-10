@@ -49,3 +49,4 @@ jobs:
         with:
           node-version: 22
       - run: node --test tools/js-tests/*.test.js
+      - run: node --test positron-extension/test/*.test.js

@@ -1,0 +1,215 @@
+{
+  "name": "worddiff-positron",
+  "displayName": "Worddiff for Positron",
+  "description": "One-click word-level side-by-side git diffs, Quarto risk flags, meaning checks, visual image diffs, and checkpoints in Positron via the worddiff R package.",
+  "version": "0.1.0",
+  "publisher": "benmarwick",
+  "license": "MIT",
+  "icon": "icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/benmarwick/worddiff.git",
+    "directory": "positron-extension"
+  },
+  "homepage": "https://benmarwick.github.io/worddiff/",
+  "bugs": {
+    "url": "https://github.com/benmarwick/worddiff/issues"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Other"
+  ],
+  "keywords": [
+    "positron",
+    "r",
+    "quarto",
+    "rmarkdown",
+    "git",
+    "diff",
+    "worddiff",
+    "academic writing"
+  ],
+  "activationEvents": [
+    "workspaceContains:**/.git/**",
+    "onLanguage:r",
+    "onLanguage:quarto",
+    "onLanguage:rmd",
+    "onLanguage:markdown",
+    "onLanguage:latex",
+    "onLanguage:bibtex",
+    "onLanguage:yaml",
+    "onCommand:worddiff.diffActiveFile",
+    "onCommand:worddiff.diffAgainstCheckpoint",
+    "onCommand:worddiff.diffThreeWay",
+    "onCommand:worddiff.setCheckpoint",
+    "onCommand:worddiff.removeCheckpoint",
+    "onCommand:worddiff.saveHtml",
+    "onCommand:worddiff.openMenu"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "worddiff.diffActiveFile",
+        "title": "Diff Active File",
+        "category": "Worddiff",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "worddiff.diffAgainstCheckpoint",
+        "title": "Diff Against Checkpoint",
+        "category": "Worddiff",
+        "icon": "$(git-compare)"
+      },
+      {
+        "command": "worddiff.diffThreeWay",
+        "title": "Three-Way Diff Active File",
+        "category": "Worddiff",
+        "icon": "$(git-merge)"
+      },
+      {
+        "command": "worddiff.setCheckpoint",
+        "title": "Set Checkpoint",
+        "category": "Worddiff",
+        "icon": "$(bookmark)"
+      },
+      {
+        "command": "worddiff.removeCheckpoint",
+        "title": "Remove Checkpoint",
+        "category": "Worddiff",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "worddiff.saveHtml",
+        "title": "Export Self-Contained HTML Diff...",
+        "category": "Worddiff",
+        "icon": "$(export)"
+      },
+      {
+        "command": "worddiff.openMenu",
+        "title": "Open Quick Menu",
+        "category": "Worddiff",
+        "icon": "$(diff)"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "worddiff.contextMenu",
+        "label": "Worddiff",
+        "icon": "$(diff)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "worddiff.diffActiveFile",
+          "group": "navigation",
+          "when": "resourceExtname =~ /^\\.(qmd|rmd|md|markdown|r|yml|yaml|bib|tex|txt|docx|png|jpg|jpeg|gif|webp|svg)$/i"
+        }
+      ],
+      "editor/context": [
+        {
+          "submenu": "worddiff.contextMenu",
+          "group": "navigation"
+        }
+      ],
+      "explorer/context": [
+        {
+          "submenu": "worddiff.contextMenu",
+          "group": "navigation",
+          "when": "!explorerResourceIsFolder && resourceExtname =~ /^\\.(qmd|rmd|md|markdown|r|yml|yaml|bib|tex|txt|docx|png|jpg|jpeg|gif|webp|svg)$/i"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "worddiff.diffActiveFile",
+          "group": "inline@1"
+        },
+        {
+          "command": "worddiff.diffAgainstCheckpoint",
+          "group": "navigation@2"
+        }
+      ],
+      "worddiff.contextMenu": [
+        {
+          "command": "worddiff.diffActiveFile",
+          "group": "1_diff@1"
+        },
+        {
+          "command": "worddiff.diffAgainstCheckpoint",
+          "group": "1_diff@2"
+        },
+        {
+          "command": "worddiff.diffThreeWay",
+          "group": "1_diff@3"
+        },
+        {
+          "command": "worddiff.setCheckpoint",
+          "group": "2_checkpoint@1"
+        },
+        {
+          "command": "worddiff.removeCheckpoint",
+          "group": "2_checkpoint@2"
+        },
+        {
+          "command": "worddiff.saveHtml",
+          "group": "3_export@1"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "worddiff.diffActiveFile",
+        "key": "ctrl+alt+d",
+        "mac": "cmd+alt+d",
+        "when": "editorTextFocus"
+      }
+    ],
+    "configuration": {
+      "title": "Worddiff",
+      "properties": {
+        "worddiff.viewer": {
+          "type": "string",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "pane",
+            "browser"
+          ],
+          "enumDescriptions": [
+            "Use worddiff's default viewer (Viewer pane in Positron).",
+            "Always open inside the Positron Viewer pane.",
+            "Open directly in your external web browser window."
+          ],
+          "description": "Where worddiff::word_diff() opens its viewer."
+        },
+        "worddiff.saveBeforeDiff": {
+          "type": "string",
+          "default": "prompt",
+          "enum": [
+            "prompt",
+            "always",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Ask whether to save unsaved changes before opening worddiff.",
+            "Automatically save the active file before opening worddiff.",
+            "Diff the saved file on disk without prompting."
+          ],
+          "description": "How to handle unsaved changes in the active editor before launching worddiff."
+        },
+        "worddiff.showStatusBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the Worddiff quick-access and checkpoint indicator in the status bar."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}
