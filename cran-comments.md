@@ -10,6 +10,11 @@ Local `devtools::check(args = c("--as-cran", "--no-manual"))` on Windows 10
 ## Test environments
 
 * Local Windows 10 x64 (build 19045), R 4.5.0
+* win-builder (`win-builder.r-project.org`), R-devel: checked and built (0
+  errors, 0 warnings, 1 note: new submission)
+* macOS builder (`mac.r-project.org`), Apple M1 (`r-release-macosx-arm64`,
+  R 4.6.1 Patched): `Status: OK` (0 errors, 0 warnings, 0 notes, including PDF
+  manual)
 * GitHub Actions (`.github/workflows/R-CMD-check.yaml`):
   * `ubuntu-latest` (R-release, R-devel, R-oldrel-1)
   * `macos-15-intel` (R-release)
