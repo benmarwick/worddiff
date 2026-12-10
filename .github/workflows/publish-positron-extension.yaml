@@ -1,0 +1,47 @@
+# Builds, tests, and optionally publishes the Positron companion extension to Open VSX.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish .vsix to Open VSX (requires OVSX_PAT secret)"
+        required: false
+        default: false
+        type: boolean
+  push:
+    tags:
+      - "positron-v*"
+
+name: publish-positron-extension
+
+permissions:
+  contents: read
+
+jobs:
+  package-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Run extension unit tests
+        run: node --test positron-extension/test/*.test.js
+      - name: Package .vsix
+        working-directory: positron-extension
+        run: npx --yes @vscode/vsce package
+      - name: Upload .vsix artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: worddiff-positron-vsix
+          path: positron-extension/*.vsix
+      - name: Publish to Open VSX
+        if: github.event_name == 'push' || inputs.publish == true
+        working-directory: positron-extension
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -z "$OVSX_PAT" ]; then
+            echo "OVSX_PAT secret is not set; skipping Open VSX publish."
+            exit 1
+          fi
+          npx --yes ovsx publish *.vsix -p "$OVSX_PAT"

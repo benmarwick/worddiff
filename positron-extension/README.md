@@ -38,6 +38,21 @@ Or run the unit tests (zero npm dependencies required):
 node --test positron-extension/test/*.test.js
 ```
 
+## Publish to Open VSX (for Positron's Extensions sidebar)
+
+Positron searches the [Open VSX Registry](https://open-vsx.org/). To publish:
+
+1. Sign in at <https://open-vsx.org/> with GitHub, claim the `benmarwick`
+   namespace, and create an access token (`OVSX_PAT`).
+2. Either publish locally:
+   ```sh
+   cd positron-extension
+   npx --yes @vscode/vsce package
+   npx --yes ovsx publish worddiff-positron-0.1.0.vsix -p "$OVSX_PAT"
+   ```
+   Or save `OVSX_PAT` as a repository secret on GitHub and run the
+   **publish-positron-extension** workflow (or push a `positron-v0.1.0` tag).
+
 ## Settings
 
 | Setting | Default | Description |
