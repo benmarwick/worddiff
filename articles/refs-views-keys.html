@@ -78,7 +78,7 @@
       <h1>Refs, views and keys</h1>
             
       
-      <small class="dont-index">Source: <a href="https://github.com/benmarwick/worddiff/blob/v0.1.0/vignettes/articles/refs-views-keys.Rmd" class="external-link"><code>vignettes/articles/refs-views-keys.Rmd</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/benmarwick/worddiff/blob/main/vignettes/articles/refs-views-keys.Rmd" class="external-link"><code>vignettes/articles/refs-views-keys.Rmd</code></a></small>
       <div class="d-none name"><code>refs-views-keys.Rmd</code></div>
     </div>
 
@@ -543,26 +543,38 @@ left pane to <strong>Copy</strong> or <strong>Restore</strong> it at the
 cursor.</p>
 </div>
 <div class="section level2">
-<h2 id="positron-keyboard-shortcut">Positron keyboard shortcut<a class="anchor" aria-label="anchor" href="#positron-keyboard-shortcut"></a>
+<h2 id="positron-companion-extension-keyboard-shortcut">Positron companion extension &amp; keyboard shortcut<a class="anchor" aria-label="anchor" href="#positron-companion-extension-keyboard-shortcut"></a>
 </h2>
 <p>In RStudio, bind <strong>Word diff (git)</strong>, <strong>Word diff
 (three-way)</strong> or <strong>Set a worddiff checkpoint</strong> via
 <em>Tools &gt; Modify Keyboard Shortcuts</em>. In Positron (which has no
-Addins menu), open the Command Palette, run <strong>Preferences: Open
-Keyboard Shortcuts (JSON)</strong>, and add an entry to
-<code>keybindings.json</code>:</p>
-<div class="sourceCode" id="cb1"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="ot">[</span></span>
-<span id="cb1-2"><a href="#cb1-2" tabindex="-1"></a>  <span class="fu">{</span></span>
-<span id="cb1-3"><a href="#cb1-3" tabindex="-1"></a>    <span class="dt">"key"</span><span class="fu">:</span> <span class="st">"ctrl+alt+d"</span><span class="fu">,</span></span>
-<span id="cb1-4"><a href="#cb1-4" tabindex="-1"></a>    <span class="dt">"command"</span><span class="fu">:</span> <span class="st">"workbench.action.executeCode.console"</span><span class="fu">,</span></span>
-<span id="cb1-5"><a href="#cb1-5" tabindex="-1"></a>    <span class="dt">"when"</span><span class="fu">:</span> <span class="st">"editorTextFocus"</span><span class="fu">,</span></span>
-<span id="cb1-6"><a href="#cb1-6" tabindex="-1"></a>    <span class="dt">"args"</span><span class="fu">:</span> <span class="fu">{</span></span>
-<span id="cb1-7"><a href="#cb1-7" tabindex="-1"></a>      <span class="dt">"langId"</span><span class="fu">:</span> <span class="st">"r"</span><span class="fu">,</span></span>
-<span id="cb1-8"><a href="#cb1-8" tabindex="-1"></a>      <span class="dt">"code"</span><span class="fu">:</span> <span class="st">"worddiff::word_diff()"</span><span class="fu">,</span></span>
-<span id="cb1-9"><a href="#cb1-9" tabindex="-1"></a>      <span class="dt">"focus"</span><span class="fu">:</span> <span class="kw">false</span></span>
-<span id="cb1-10"><a href="#cb1-10" tabindex="-1"></a>    <span class="fu">}</span></span>
-<span id="cb1-11"><a href="#cb1-11" tabindex="-1"></a>  <span class="fu">}</span></span>
-<span id="cb1-12"><a href="#cb1-12" tabindex="-1"></a><span class="ot">]</span></span></code></pre></div>
+Addins menu), install the companion extension
+(<code>benmarwick.worddiff-positron</code>) from the <code>.vsix</code>
+attached to the GitHub Release (or build it from
+<code>positron-extension/</code> with
+<code>npx @vscode/vsce package</code>):</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="ex">positron</span> <span class="at">--install-extension</span> worddiff-positron-0.1.0.vsix</span></code></pre></div>
+<p>The extension adds a <strong>Diff Active File</strong> icon in the
+editor title bar, <code>Ctrl+Alt+D</code> / <code>Cmd+Alt+D</code>
+shortcut, Explorer / Source Control context menus, Command Palette
+commands (diff, diff against checkpoint, three-way diff, set/remove
+checkpoint, export HTML), and a live checkpoint indicator in the status
+bar.</p>
+<p>If you prefer not to install the extension, open the Command Palette,
+run <strong>Preferences: Open Keyboard Shortcuts (JSON)</strong>, and
+add an entry to <code>keybindings.json</code>:</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb2-1"><a href="#cb2-1" tabindex="-1"></a><span class="ot">[</span></span>
+<span id="cb2-2"><a href="#cb2-2" tabindex="-1"></a>  <span class="fu">{</span></span>
+<span id="cb2-3"><a href="#cb2-3" tabindex="-1"></a>    <span class="dt">"key"</span><span class="fu">:</span> <span class="st">"ctrl+alt+d"</span><span class="fu">,</span></span>
+<span id="cb2-4"><a href="#cb2-4" tabindex="-1"></a>    <span class="dt">"command"</span><span class="fu">:</span> <span class="st">"workbench.action.executeCode.console"</span><span class="fu">,</span></span>
+<span id="cb2-5"><a href="#cb2-5" tabindex="-1"></a>    <span class="dt">"when"</span><span class="fu">:</span> <span class="st">"editorTextFocus"</span><span class="fu">,</span></span>
+<span id="cb2-6"><a href="#cb2-6" tabindex="-1"></a>    <span class="dt">"args"</span><span class="fu">:</span> <span class="fu">{</span></span>
+<span id="cb2-7"><a href="#cb2-7" tabindex="-1"></a>      <span class="dt">"langId"</span><span class="fu">:</span> <span class="st">"r"</span><span class="fu">,</span></span>
+<span id="cb2-8"><a href="#cb2-8" tabindex="-1"></a>      <span class="dt">"code"</span><span class="fu">:</span> <span class="st">"worddiff::word_diff()"</span><span class="fu">,</span></span>
+<span id="cb2-9"><a href="#cb2-9" tabindex="-1"></a>      <span class="dt">"focus"</span><span class="fu">:</span> <span class="kw">false</span></span>
+<span id="cb2-10"><a href="#cb2-10" tabindex="-1"></a>    <span class="fu">}</span></span>
+<span id="cb2-11"><a href="#cb2-11" tabindex="-1"></a>  <span class="fu">}</span></span>
+<span id="cb2-12"><a href="#cb2-12" tabindex="-1"></a><span class="ot">]</span></span></code></pre></div>
 </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside>

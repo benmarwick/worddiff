@@ -75,11 +75,17 @@ that context.
   - `worddiff.css`: themes.
 - `tools/`: developer tools, not built into the package. See
   `tools/README.md`.
+- `positron-extension/`: zero-dependency Positron companion extension
+  (`benmarwick.worddiff-positron`, ignored in `.Rbuildignore`),
+  contributing editor-title button, Command Palette / context menus,
+  `Ctrl+Alt+D` / `Cmd+Alt+D` shortcut, live checkpoint status bar, and
+  `worddiff` settings.
 
 ## Checks
 
 ``` sh
 node --test tools/js-tests/*.test.js            # 57 tests, all pass
+node --test positron-extension/test/*.test.js   # 6 tests, all pass
 python3 tools/meaning-harness/drive.py          # 38 browser checks with a stand-in model, all pass
 ```
 

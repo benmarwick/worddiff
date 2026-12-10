@@ -51,7 +51,7 @@
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>worddiff: notes for Claude Code</h1>
-      <small class="dont-index">Source: <a href="https://github.com/benmarwick/worddiff/blob/v0.1.0/CLAUDE.md" class="external-link"><code>CLAUDE.md</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/benmarwick/worddiff/blob/main/CLAUDE.md" class="external-link"><code>CLAUDE.md</code></a></small>
     </div>
 
 <div id="worddiff-notes-for-claude-code" class="section level1">
@@ -96,11 +96,14 @@
 </ul></li>
 <li>
 <code>tools/</code>: developer tools, not built into the package. See <code>tools/README.md</code>.</li>
+<li>
+<code>positron-extension/</code>: zero-dependency Positron companion extension (<code>benmarwick.worddiff-positron</code>, ignored in <code>.Rbuildignore</code>), contributing editor-title button, Command Palette / context menus, <code>Ctrl+Alt+D</code> / <code>Cmd+Alt+D</code> shortcut, live checkpoint status bar, and <code>worddiff</code> settings.</li>
 </ul></div>
 <div class="section level2">
 <h2 id="checks">Checks<a class="anchor" aria-label="anchor" href="#checks"></a></h2>
 <div class="sourceCode" id="cb1"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="ex">node</span> <span class="at">--test</span> tools/js-tests/<span class="pp">*</span>.test.js            <span class="co"># 57 tests, all pass</span></span>
-<span id="cb1-2"><a href="#cb1-2" tabindex="-1"></a><span class="ex">python3</span> tools/meaning-harness/drive.py          <span class="co"># 38 browser checks with a stand-in model, all pass</span></span></code></pre></div>
+<span id="cb1-2"><a href="#cb1-2" tabindex="-1"></a><span class="ex">node</span> <span class="at">--test</span> positron-extension/test/<span class="pp">*</span>.test.js   <span class="co"># 6 tests, all pass</span></span>
+<span id="cb1-3"><a href="#cb1-3" tabindex="-1"></a><span class="ex">python3</span> tools/meaning-harness/drive.py          <span class="co"># 38 browser checks with a stand-in model, all pass</span></span></code></pre></div>
 <div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu">devtools</span><span class="fu">::</span><span class="fu">document</span><span class="op">(</span><span class="op">)</span>; <span class="fu">devtools</span><span class="fu">::</span><span class="fu">check</span><span class="op">(</span><span class="op">)</span>          <span class="co"># 0 errors, 0 warnings (Windows, R 4.5.0)</span></span></code></pre></div>
 <p>The only NOTE seen locally is “unable to verify current time” (no network time server), which is not a package problem.</p>

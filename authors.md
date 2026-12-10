@@ -7,7 +7,7 @@
 ## Citation
 
 Source:
-[`DESCRIPTION`](https://github.com/benmarwick/worddiff/blob/v0.1.0/DESCRIPTION)
+[`DESCRIPTION`](https://github.com/benmarwick/worddiff/blob/main/DESCRIPTION)
 
 Marwick B (2026). *worddiff: Word-Level Side-by-Side 'Git' Diffs for
 'RStudio' and 'Positron'*. R package version 0.1.0,

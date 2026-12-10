@@ -138,12 +138,27 @@ Double-click any line in an editable working-tree pane to jump directly
 to that line in your editor. Hover over removed text on the left pane to
 **Copy** or **Restore** it at the cursor.
 
-## Positron keyboard shortcut
+## Positron companion extension & keyboard shortcut
 
 In RStudio, bind **Word diff (git)**, **Word diff (three-way)** or **Set
 a worddiff checkpoint** via *Tools \> Modify Keyboard Shortcuts*. In
-Positron (which has no Addins menu), open the Command Palette, run
-**Preferences: Open Keyboard Shortcuts (JSON)**, and add an entry to
+Positron (which has no Addins menu), install the companion extension
+(`benmarwick.worddiff-positron`) from the `.vsix` attached to the GitHub
+Release (or build it from `positron-extension/` with
+`npx @vscode/vsce package`):
+
+``` sh
+positron --install-extension worddiff-positron-0.1.0.vsix
+```
+
+The extension adds a **Diff Active File** icon in the editor title bar,
+`Ctrl+Alt+D` / `Cmd+Alt+D` shortcut, Explorer / Source Control context
+menus, Command Palette commands (diff, diff against checkpoint,
+three-way diff, set/remove checkpoint, export HTML), and a live
+checkpoint indicator in the status bar.
+
+If you prefer not to install the extension, open the Command Palette,
+run **Preferences: Open Keyboard Shortcuts (JSON)**, and add an entry to
 `keybindings.json`:
 
 ``` json
