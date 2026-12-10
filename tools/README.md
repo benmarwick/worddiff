@@ -10,13 +10,14 @@ The viewer is plain JavaScript with no build step, in
 | `worddiff-meaning.js` | Meaning checks: prose masks, sentence pairing, rules, and the optional model in a Web Worker |
 | `worddiff-risk.js` | Risk flags: citations against `.bib`, cross-references, code chunks, inline code, YAML, math, tables, figures, footnotes, callouts, shortcodes |
 | `worddiff-quarto.js` | Prose-only word count, per-section change outline, and zero-dependency LaTeX math preview renderer |
-| `worddiff-view.js` | Rendering, toolbar, history strip, outline strip, math modal, visual image diff, keyboard, copy and restore, meaning badges and panel |
+| `worddiff-view.js` | Rendering, toolbar, history strip, outline strip, math modal, inline figure modal, Risks High-only filter, visual image diff, keyboard, copy and restore, meaning badges and panel |
 | `worddiff.css` | Light and dark themes, colour-blind palette |
 
 ## JavaScript tests
 
 ```sh
-node --test tools/js-tests/*.test.js
+node --test tools/js-tests/*.test.js            # engine, meaning, quarto, risk, and 2,000-line perf benchmarks
+node --test positron-extension/test/*.test.js   # Positron companion extension unit tests
 ```
 
 ## Meaning checks in a browser

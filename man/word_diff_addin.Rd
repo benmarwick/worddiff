@@ -21,6 +21,9 @@ commit id, invisibly.
 \code{word_diff_three_way_addin()} opens it in the three-way view.
 \code{checkpoint_addin()} runs \code{\link[=checkpoint]{checkpoint()}} on the active file's repository.
 Bind any of them to a key with \emph{Tools > Modify Keyboard Shortcuts}.
-Positron has no Addins menu; call \code{\link[=word_diff]{word_diff()}} or \code{\link[=checkpoint]{checkpoint()}} from the
-console there.
+Positron has no Addins menu; install the companion extension
+(\code{worddiff-positron}, available from GitHub Releases) for an editor-toolbar
+button, \code{Ctrl+Alt+D} / \code{Cmd+Alt+D} shortcut, Command Palette commands and a
+live checkpoint status bar, or call \code{\link[=word_diff]{word_diff()}} / \code{\link[=checkpoint]{checkpoint()}} from the
+console.
 }

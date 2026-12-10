@@ -1,5 +1,12 @@
 # worddiff 0.1.0
 
+* **Positron companion extension (`positron-extension/`)**: adds an editor-title
+  **Diff Active File** button, `Ctrl+Alt+D` / `Cmd+Alt+D` shortcut, Command
+  Palette and Editor / Explorer / Source Control context menus (diff, diff
+  against checkpoint, three-way diff, set/remove checkpoint, export HTML), and
+  a live checkpoint indicator in the Positron status bar, using Positron's
+  native runtime API (`worddiff-positron-0.1.0.vsix` attached to GitHub
+  Releases).
 * **Usability polish & large-document hardening**:
   * **Inline figure visual diff modal**: clicking a figure risk chip (or
     *Compare image* in the Risks panel) inside a `.qmd`/`.Rmd`/`.md` diff opens

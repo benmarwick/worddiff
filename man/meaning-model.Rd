@@ -33,9 +33,11 @@ self-check.}
 \value{
 \code{meaning_model_download()} returns the model folder, invisibly.
 \code{meaning_model_status()} returns a list with \code{ready} (\code{TRUE} when every
-required file is present), \code{webgpu} (\code{TRUE} when fp16 WebGPU weights are
-also present), \code{dir}, \code{files} (a data frame of files,
-whether each is present and its size in bytes) and \code{size} (total bytes).
+required file is present), \code{webgpu} (\code{TRUE} when any WebGPU weights are
+also present), \code{webgpu_dtypes} (character vector of installed WebGPU
+weight precisions, e.g. \code{"fp16"}, \code{"q4"}, \code{"fp32"}), \code{dir}, \code{files} (a
+data frame of files, whether each is present and its size in bytes) and
+\code{size} (total bytes).
 \code{meaning_model_dir()} returns the folder path. \code{meaning_model_remove()}
 returns \code{TRUE}, invisibly, if the folder is gone.
 }
@@ -45,15 +47,17 @@ negation added or dropped, an opposite word, a reversed comparison sign,
 a hedge removed or added, an association turned into a cause, a wider or
 narrower quantifier, or a changed number. These rules always run, need
 nothing installed, and also work in saved HTML files and knitted
-documents. Press \code{m} and \code{M} in the viewer to step through the checks.
+documents. Click a badge or the highlighted words (or press \code{m} and \code{M}) to
+step through the checks.
 }
 \details{
 An optional small entailment model, nli-deberta-v3-xsmall, can read each
 changed pair of sentences in both directions and catch rewordings the
 rules miss. It runs inside the \code{\link[=word_diff]{word_diff()}} viewer, on your computer,
-with Transformers.js; your text is never sent anywhere. The model is not
+with Transformers.js v4 (WASM by default, with optional WebGPU acceleration);
+your text is never sent anywhere. The model is not
 part of the package: \code{meaning_model_download()} fetches it once (about
-120 MB, from Hugging Face and jsDelivr) into \code{meaning_model_dir()}.
+125 MB, from Hugging Face and jsDelivr) into \code{meaning_model_dir()}.
 Nothing is downloaded unless you call it or press \emph{Download} in the
 viewer's meaning panel.
 

@@ -27,7 +27,8 @@ file that does not exist in that version. With \code{base}, \code{old} is shown 
 \item{base}{Optional common ancestor for a three-way view.}
 
 \item{filename}{Used to choose syntax colouring (\code{.R}, \code{.qmd}, \code{.Rmd},
-\code{.md}, \code{.yml}, \code{.bib}, \code{.tex}).}
+\code{.md}, \code{.yml}, \code{.bib}, \code{.tex}) and to enable document helpers (prose word
+counts, section outline, meaning rules and Quarto/LaTeX risk flags).}
 
 \item{labels}{Pane titles: two for a two-way view, three (mine, base,
 theirs) for a three-way view.}

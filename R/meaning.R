@@ -5,14 +5,16 @@
 #' a hedge removed or added, an association turned into a cause, a wider or
 #' narrower quantifier, or a changed number. These rules always run, need
 #' nothing installed, and also work in saved HTML files and knitted
-#' documents. Press `m` and `M` in the viewer to step through the checks.
+#' documents. Click a badge or the highlighted words (or press `m` and `M`) to
+#' step through the checks.
 #'
 #' An optional small entailment model, nli-deberta-v3-xsmall, can read each
 #' changed pair of sentences in both directions and catch rewordings the
 #' rules miss. It runs inside the [word_diff()] viewer, on your computer,
-#' with Transformers.js; your text is never sent anywhere. The model is not
+#' with Transformers.js v4 (WASM by default, with optional WebGPU acceleration);
+#' your text is never sent anywhere. The model is not
 #' part of the package: `meaning_model_download()` fetches it once (about
-#' 120 MB, from Hugging Face and jsDelivr) into `meaning_model_dir()`.
+#' 125 MB, from Hugging Face and jsDelivr) into `meaning_model_dir()`.
 #' Nothing is downloaded unless you call it or press *Download* in the
 #' viewer's meaning panel.
 #'
@@ -38,9 +40,11 @@
 #'   self-check.
 #' @return `meaning_model_download()` returns the model folder, invisibly.
 #'   `meaning_model_status()` returns a list with `ready` (`TRUE` when every
-#'   required file is present), `webgpu` (`TRUE` when fp16 WebGPU weights are
-#'   also present), `dir`, `files` (a data frame of files,
-#'   whether each is present and its size in bytes) and `size` (total bytes).
+#'   required file is present), `webgpu` (`TRUE` when any WebGPU weights are
+#'   also present), `webgpu_dtypes` (character vector of installed WebGPU
+#'   weight precisions, e.g. `"fp16"`, `"q4"`, `"fp32"`), `dir`, `files` (a
+#'   data frame of files, whether each is present and its size in bytes) and
+#'   `size` (total bytes).
 #'   `meaning_model_dir()` returns the folder path. `meaning_model_remove()`
 #'   returns `TRUE`, invisibly, if the folder is gone.
 #' @section Licences:

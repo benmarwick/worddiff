@@ -13,8 +13,16 @@
 #' three-way view starts on the merge stages of a conflicted file.
 #'
 #' The viewer never stages, commits or checks out in git. When comparing the
-#' working tree on disk, each change offers *Keep* (mark reviewed) and *Undo*
-#' (revert that single change on disk, with one-click restore).
+#' working tree on disk, each change offers *Keep* (`a`, mark reviewed) and
+#' *Undo* (`x`, revert that single change on disk, with one-click restore via
+#' `z`). A collapsible *Changed* bar (`Alt+Up`/`Alt+Down`) steps through all
+#' modified files, *Review* exports a Markdown or JSON audit record, and *Full
+#' screen* / *Pop out* expand the viewer when you want more room. For `.qmd`,
+#' `.Rmd`, `.md` and `.tex` manuscripts, the viewer also adds prose-only word
+#' counts, a clickable section *Outline* (`o`), and filterable *Risks* flags
+#' (`r`/`R`, including rendered equation and inline figure previews); changed
+#' image files open in a visual *Side by side* / *Swipe* diff, and `.docx`
+#' files are converted on the fly when `pandoc` is installed.
 #' The R console is busy while it is open; press Esc or *Done* to close it.
 #'
 #' @param file File to compare. Defaults to the active editor tab.
@@ -69,8 +77,11 @@ word_diff <- function(file = NULL, base = NULL, compare = NULL, theirs = NULL,
 #' `word_diff_three_way_addin()` opens it in the three-way view.
 #' `checkpoint_addin()` runs [checkpoint()] on the active file's repository.
 #' Bind any of them to a key with *Tools > Modify Keyboard Shortcuts*.
-#' Positron has no Addins menu; call [word_diff()] or [checkpoint()] from the
-#' console there.
+#' Positron has no Addins menu; install the companion extension
+#' (`worddiff-positron`, available from GitHub Releases) for an editor-toolbar
+#' button, `Ctrl+Alt+D` / `Cmd+Alt+D` shortcut, Command Palette commands and a
+#' live checkpoint status bar, or call [word_diff()] / [checkpoint()] from the
+#' console.
 #' @return `NULL`, invisibly; `checkpoint_addin()` returns the checkpoint's
 #'   commit id, invisibly.
 #' @export

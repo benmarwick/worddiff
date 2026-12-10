@@ -45,8 +45,16 @@ most recent commit that changed the file instead. During a merge, the
 three-way view starts on the merge stages of a conflicted file.
 
 The viewer never stages, commits or checks out in git. When comparing the
-working tree on disk, each change offers \emph{Keep} (mark reviewed) and \emph{Undo}
-(revert that single change on disk, with one-click restore).
+working tree on disk, each change offers \emph{Keep} (\code{a}, mark reviewed) and
+\emph{Undo} (\code{x}, revert that single change on disk, with one-click restore via
+\code{z}). A collapsible \emph{Changed} bar (\code{Alt+Up}/\code{Alt+Down}) steps through all
+modified files, \emph{Review} exports a Markdown or JSON audit record, and \emph{Full
+screen} / \emph{Pop out} expand the viewer when you want more room. For \code{.qmd},
+\code{.Rmd}, \code{.md} and \code{.tex} manuscripts, the viewer also adds prose-only word
+counts, a clickable section \emph{Outline} (\code{o}), and filterable \emph{Risks} flags
+(\code{r}/\code{R}, including rendered equation and inline figure previews); changed
+image files open in a visual \emph{Side by side} / \emph{Swipe} diff, and \code{.docx}
+files are converted on the fly when \code{pandoc} is installed.
 The R console is busy while it is open; press Esc or \emph{Done} to close it.
 }
 \examples{

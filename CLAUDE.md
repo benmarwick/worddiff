@@ -27,13 +27,15 @@ claude.ai chat, where R could not be run; this file carries that context.
 - `R/risk.R`: bibliography discovery (`bib_keys_for_file()`), BibTeX key
   extraction (`extract_bib_keys()`) from YAML front matter, `_quarto.yml`,
   LaTeX `\bibliography{}` / `\addbibresource{}`, or repository `.bib` files,
-  and local figure asset existence checking (`doc_assets_for_file()`).
+  and local figure asset existence & inline preview collection
+  (`doc_assets_for_file()`).
 - `R/review.R`: session review progress (`file_is_reviewed()`,
   `build_review_record()`) and Markdown/JSON audit record exporters
   (`format_review_markdown()`, `write_review_record()`).
 - `R/payload.R`: builds the JSON the viewer reads (`make_payload()`), including
   base64 data-URI encoding for changed image files (`png`, `jpg`, `jpeg`,
-  `gif`, `webp`, `svg`).
+  `gif`, `webp`, `svg`) and optional `.docx` conversion via `pandoc` in
+  `tempdir()`.
 - `R/widget.R`: `diff_texts()`, `diff_refs()`, `diff_save()`, Shiny bindings.
 - `R/app.R`: `word_diff()` and the gadget (bslib, selectize dropdowns for
   commits and files, collapsible changed-files bar for checkpoint or
@@ -51,8 +53,9 @@ claude.ai chat, where R could not be run; this file carries that context.
     figures/missing images, footnotes, callouts, and Quarto shortcodes.
   - `worddiff-quarto.js`: prose-only word counting, clickable section outline
     mapping, and zero-dependency LaTeX math HTML renderer.
-  - `worddiff-view.js`: rendering, toolbar, keys, badges, panels, section
-    outline strip, rendered math preview modal, and visual image diff
+  - `worddiff-view.js`: rendering, toolbar, keys, badges, panels (with Risks
+    `All`/`High only` filter), section outline strip, rendered math preview
+    modal, inline figure comparison modal, and visual image diff
     (side-by-side & swipe).
   - `worddiff.css`: themes.
 - `tools/`: developer tools, not built into the package. See `tools/README.md`.
@@ -111,7 +114,10 @@ time server), which is not a package problem.
   sentence pairs accurately (negation flip, paraphrase, dropped booster,
   changed number), with no page errors. Fixed a transient Windows
   `Permission denied` read in `git_raw()` and button label wrapping in narrow
-  panes spotted during the Positron run.
+  panes spotted during the Positron run. Also verified the companion extension
+  (`benmarwick.worddiff-positron`) live over CDP: status bar item and editor
+  title **Diff Active File (`Ctrl+Alt+D`)** button appeared on `paper.qmd` and
+  launched `worddiff::word_diff()` into the Viewer pane on click.
 
 ## Decisions already made
 
@@ -121,7 +127,9 @@ time server), which is not a package problem.
 - Three-way view ships now, with conflict detection; it uses merge stages
   during a conflict, otherwise the upstream or another branch against the
   merge base.
-- File types: `.qmd`, `.Rmd`, `.md`, `.R`, `.yml`, `.bib`, `.tex`, plain text.
+- File types: `.qmd`, `.Rmd`, `.md`, `.R`, `.yml`, `.bib`, `.tex`, plain text,
+  plus visual diffs for image files (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`,
+  `.svg`) and optional `.docx` diffs via `pandoc`.
 - Meaning checks have two stages:
   - Rules always run, including in saved HTML and knitted documents. They
     cover negation, opposite words, comparison signs, hedges and boosters,
@@ -144,13 +152,17 @@ time server), which is not a package problem.
   shiny, tools and utils; everything else goes in Suggests.
 - Plain, concrete wording in UI text and docs.
 
-## Ideas not started
+## Completed milestones (v0.1.0)
 
-- Reviewing AI edits (all planned items completed: checkpoint, changed-files
-  list in the gadget, badges on AI-made commits, keep/undo per change,
-  citation/cross-ref/code-chunk risk flags, moved-text & cosmetic filtering,
-  and review progress with exportable Markdown/JSON audit records).
-- pkgdown site built (`_pkgdown.yml`, `.github/workflows/pkgdown.yaml`, and
-  five Diataxis articles: `vignettes/worddiff.Rmd` plus four in
-  `vignettes/articles/`).
-- WebGPU and Transformers.js v4 (`4.3.2`) completed and verified.
+- AI-edit review workflow: checkpoint, changed-files bar (`Alt+Up`/`Alt+Down`),
+  AI-commit badges, per-change Keep/Undo/Undo revert, moved-text & Hide
+  cosmetic filtering, and review progress with Markdown/JSON audit export.
+- Quarto & academic diff suite: prose-only word count, clickable section
+  outline, 11-kind risk engine (citations, cross-refs, code chunks, inline
+  code guard, YAML policy, math with rendered preview, pipe tables, figures
+  with missing-file check & inline preview modal, footnotes, callouts,
+  shortcodes), Risks `All`/`High only` filter, visual Side-by-side/Swipe image
+  diffs, optional `.docx` pandoc diffs, and 2,000-line performance hardening.
+- Transformers.js v4.3.2 with optional WebGPU (`fp16`/`q4`/`fp32`) + WASM
+  fallback, pkgdown site live on GitHub Pages, `v0.1.0` GitHub Release, and
+  Positron companion extension (`positron-extension/`).

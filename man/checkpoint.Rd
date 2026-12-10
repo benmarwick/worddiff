@@ -43,7 +43,7 @@ replaces the old one; earlier ones stay in the ref's reflog.
 }
 \examples{
 if (nzchar(Sys.which("git"))) {
-  dir <- file.path(tempdir(), "checkpoint-example")
+  dir <- tempfile("checkpoint-example-")
   dir.create(dir)
   system2("git", c("-C", shQuote(dir), "init", "-q"))
   writeLines("We sampled 40 sites.", file.path(dir, "notes.md"))

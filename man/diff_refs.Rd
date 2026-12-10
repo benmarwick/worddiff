@@ -57,7 +57,13 @@ document.
 \details{
 Refs can be commits, branches or tags, or \code{"WORKTREE"} (the file on
 disk), \code{"INDEX"} (staged), \code{"CHECKPOINT"} (the snapshot taken by
-\code{\link[=checkpoint]{checkpoint()}}), or \code{":1"}, \code{":2"}, \code{":3"} (merge stages).
+\code{\link[=checkpoint]{checkpoint()}}), or \code{":1"}, \code{":2"}, \code{":3"} (merge stages). For \code{.qmd},
+\code{.Rmd}, \code{.md} and \code{.tex} files, \code{diff_refs()} also discovers repository
+\code{.bib} files and local figure assets for citation, cross-reference and
+figure risk checks (including inline image previews). Changed image files
+(\code{.png}, \code{.jpg}, \code{.jpeg}, \code{.gif}, \code{.webp}, \code{.svg}) render in a visual
+\emph{Side by side} / \emph{Swipe} diff, and \code{.docx} files are converted via \code{pandoc}
+when available.
 }
 \examples{
 if (nzchar(Sys.which("git"))) {

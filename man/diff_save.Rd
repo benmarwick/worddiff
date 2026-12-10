@@ -18,9 +18,12 @@ diff_save(x, file, title = NULL)
 }
 \description{
 The file opens in any browser without R, so it can be emailed to a
-supervisor or co-author. Keyboard navigation, view switching, copying and
-the meaning-check rules all work offline; the optional meaning model does
-not travel with the file.
+supervisor or co-author. Keyboard navigation, view switching, copying,
+moved-text links, \emph{Hide cosmetic}, meaning-check rules, prose-only word
+counts, section outline, rendered math previews, risk flags (with \code{.bib}
+keys and figure previews captured at build time) and visual image diffs all
+work offline; the optional local meaning model runs only inside
+\code{\link[=word_diff]{word_diff()}} and does not travel with the file.
 }
 \examples{
 out <- tempfile(fileext = ".html")

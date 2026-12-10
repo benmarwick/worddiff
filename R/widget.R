@@ -22,7 +22,8 @@ worddiff_widget <- function(x, width = NULL, height = NULL, elementId = NULL) {
 #'   *Mine* on the left and `new` as *Theirs* on the right.
 #' @param base Optional common ancestor for a three-way view.
 #' @param filename Used to choose syntax colouring (`.R`, `.qmd`, `.Rmd`,
-#'   `.md`, `.yml`, `.bib`, `.tex`).
+#'   `.md`, `.yml`, `.bib`, `.tex`) and to enable document helpers (prose word
+#'   counts, section outline, meaning rules and Quarto/LaTeX risk flags).
 #' @param labels Pane titles: two for a two-way view, three (mine, base,
 #'   theirs) for a three-way view.
 #' @param view `"split"`, `"unified"` or `"track"` (track changes). `NULL`
@@ -65,7 +66,13 @@ diff_texts <- function(old, new, base = NULL, filename = "file.txt", labels = NU
 #'
 #' Refs can be commits, branches or tags, or `"WORKTREE"` (the file on
 #' disk), `"INDEX"` (staged), `"CHECKPOINT"` (the snapshot taken by
-#' [checkpoint()]), or `":1"`, `":2"`, `":3"` (merge stages).
+#' [checkpoint()]), or `":1"`, `":2"`, `":3"` (merge stages). For `.qmd`,
+#' `.Rmd`, `.md` and `.tex` files, `diff_refs()` also discovers repository
+#' `.bib` files and local figure assets for citation, cross-reference and
+#' figure risk checks (including inline image previews). Changed image files
+#' (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`) render in a visual
+#' *Side by side* / *Swipe* diff, and `.docx` files are converted via `pandoc`
+#' when available.
 #'
 #' @param file Path to the file.
 #' @param base Ref shown on the left. Defaults to the last commit that
@@ -164,9 +171,12 @@ renderWorddiff <- function(expr, env = parent.frame(), quoted = FALSE) {
 #' Save a diff as one self-contained HTML file
 #'
 #' The file opens in any browser without R, so it can be emailed to a
-#' supervisor or co-author. Keyboard navigation, view switching, copying and
-#' the meaning-check rules all work offline; the optional meaning model does
-#' not travel with the file.
+#' supervisor or co-author. Keyboard navigation, view switching, copying,
+#' moved-text links, *Hide cosmetic*, meaning-check rules, prose-only word
+#' counts, section outline, rendered math previews, risk flags (with `.bib`
+#' keys and figure previews captured at build time) and visual image diffs all
+#' work offline; the optional local meaning model runs only inside
+#' [word_diff()] and does not travel with the file.
 #'
 #' @param x A widget from [diff_refs()] or [diff_texts()].
 #' @param file Path of the HTML file to write.
