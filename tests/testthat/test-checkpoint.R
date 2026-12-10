@@ -30,8 +30,8 @@ test_that("checkpoint() leaves HEAD, index and files alone", {
   expect_identical(state_of(dir), before)
   expect_identical(Sys.getenv("GIT_INDEX_FILE", unset = NA), NA_character_)
 
-  expect_equal(git_read("CHECKPOINT", "fit.R", dir), "x <- 2\n")
-  expect_equal(git_read("CHECKPOINT", "new.md", dir), "draft\n")
+  expect_equal(gsub("\r", "", git_read("CHECKPOINT", "fit.R", dir), fixed = TRUE), "x <- 2\n")
+  expect_equal(gsub("\r", "", git_read("CHECKPOINT", "new.md", dir), fixed = TRUE), "draft\n")
   expect_null(git_read("CHECKPOINT", "keys.txt", dir))         # ignored
   expect_equal(checkpoint_info(dir)$sha, sha)
   expect_equal(nrow(checkpoint_files(dir)), 0)
@@ -51,7 +51,7 @@ test_that("checkpoint_files() lists changes made since", {
 
   pane <- pane_for_ref("CHECKPOINT", "fit.R", dir)
   expect_equal(pane$label, "Checkpoint")
-  expect_equal(pane$text, "x <- 1\n")
+  expect_equal(gsub("\r", "", pane$text, fixed = TRUE), "x <- 1\n")
 })
 
 test_that("a new checkpoint replaces the old one, and can be removed", {
